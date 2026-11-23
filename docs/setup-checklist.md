@@ -177,6 +177,8 @@ LINE_CHANNEL_SECRET        =
 LINE_CHANNEL_ACCESS_TOKEN  =
 ```
 
+> ใน v1 ใช้เฉพาะ `LINE_CHANNEL_SECRET` (ตรวจลายเซ็น webhook) ส่วน `LINE_CHANNEL_ACCESS_TOKEN` ยังไม่ถูกเรียกใช้ เพราะระบบไม่ส่งข้อความออกและไม่ดึงโปรไฟล์ผู้ส่ง (ADR-0006) เก็บไว้ใน `.env.example` เพื่อฟีเจอร์อนาคต ไม่ต้องตั้งค่าก็ได้
+
 **หน้าเว็บ:** https://manager.line.biz/
 
 - [ ] ไปที่ **Settings → Response settings**
