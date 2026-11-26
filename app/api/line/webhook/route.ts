@@ -1,7 +1,6 @@
 import { createServiceClient } from "@/src/db/supabase";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { requireEnv } from "@/src/env";
-import { createHttpProfileClient } from "@/src/line/profile";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 
 /**
@@ -9,15 +8,15 @@ import { createWebhookHandler } from "@/src/line/webhook-handler";
  *
  * สร้าง dependency ตอนรับคำขอ ไม่ใช่ตอน import เพื่อให้ build ไม่ต้องมี env
  * และเพื่อให้คำขอแรกหลัง deploy ยังอ่านค่าใหม่ได้
+ *
+ * ใช้เฉพาะ `LINE_CHANNEL_SECRET` (ตรวจลายเซ็น) — ไม่มี LINE call ขาออก
+ * จึงไม่ต้องใช้ `LINE_CHANNEL_ACCESS_TOKEN` (ADR-0006)
  */
 export async function POST(request: Request): Promise<Response> {
   try {
     const handler = createWebhookHandler({
       channelSecret: requireEnv("LINE_CHANNEL_SECRET"),
       store: createSupabaseMessageStore(createServiceClient()),
-      profiles: createHttpProfileClient({
-        channelAccessToken: requireEnv("LINE_CHANNEL_ACCESS_TOKEN"),
-      }),
     });
 
     return await handler(request);

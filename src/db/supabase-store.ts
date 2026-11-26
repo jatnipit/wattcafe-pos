@@ -14,7 +14,7 @@ type RecordIncomingRow = {
 /**
  * ที่เก็บข้อความผ่าน PostgREST
  *
- * การกัน event ซ้ำ + upsert ลูกค้า + insert ข้อความ อยู่ในฟังก์ชันเดียวในฐานข้อมูล
+ * การกัน event ซ้ำและ insert ข้อความอยู่ในฟังก์ชันเดียวในฐานข้อมูล
  * (record_incoming_message) จึงสำเร็จหรือล้มเหลวพร้อมกัน ไม่มีทางเกิดข้อความครึ่งเดียว
  */
 export function createSupabaseMessageStore(
@@ -25,10 +25,9 @@ export function createSupabaseMessageStore(
       const { data, error } = await client.rpc("record_incoming_message", {
         p_webhook_event_id: input.webhookEventId,
         p_event_type: input.eventType,
-        p_line_user_id: input.lineUserId,
+        p_sender_line_user_id: input.senderLineUserId,
         p_body: input.body,
         p_sent_at: input.sentAt.toISOString(),
-        p_display_name: input.displayName,
       });
 
       if (error) throw error;

@@ -58,7 +58,6 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       for (const event of payload.events) {
         const outcome: IntakeOutcome = await intakeEvent(event, {
           store: deps.store,
-          profiles: deps.profiles,
         });
         summary[outcome] += 1;
       }

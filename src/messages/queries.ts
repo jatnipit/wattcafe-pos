@@ -5,8 +5,7 @@ export type BoardMessage = {
   body: string;
   sentAt: string;
   receivedAt: string;
-  displayName: string | null;
-  lineUserId: string;
+  senderLineUserId: string;
 };
 
 type MessageRow = {
@@ -14,10 +13,7 @@ type MessageRow = {
   body: string;
   sent_at: string;
   received_at: string;
-  customer: {
-    display_name: string | null;
-    line_user_id: string;
-  } | null;
+  sender_line_user_id: string;
 };
 
 /**
@@ -25,6 +21,9 @@ type MessageRow = {
  *
  * เรียงตามเวลาที่ระบบได้รับ ไม่ใช่เวลาที่ LINE ส่ง เพราะ LINE ไม่รับประกันลำดับ
  * ของ webhook ที่ส่งซ้ำ
+ *
+ * ไม่ join ตาราง customers เพราะ v1 ไม่มีตัวตนลูกค้า (ADR-0006)
+ * ผู้ส่งคือบัญชี LINE ที่ส่งเข้า OA ของร้าน
  */
 export async function listRecentMessages(
   client: SupabaseClient,
@@ -32,9 +31,7 @@ export async function listRecentMessages(
 ): Promise<BoardMessage[]> {
   const { data, error } = await client
     .from("messages")
-    .select(
-      "id, body, sent_at, received_at, customer:customers(display_name, line_user_id)",
-    )
+    .select("id, body, sent_at, received_at, sender_line_user_id")
     .order("received_at", { ascending: false })
     .limit(limit);
 
@@ -47,7 +44,6 @@ export async function listRecentMessages(
     body: row.body,
     sentAt: row.sent_at,
     receivedAt: row.received_at,
-    displayName: row.customer?.display_name ?? null,
-    lineUserId: row.customer?.line_user_id ?? "",
+    senderLineUserId: row.sender_line_user_id,
   }));
 }

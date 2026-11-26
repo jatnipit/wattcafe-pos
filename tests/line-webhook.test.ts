@@ -2,7 +2,6 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
-import type { ProfileClient } from "@/src/line/profile";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { listRecentMessages } from "@/src/messages/queries";
 
@@ -22,19 +21,10 @@ const client = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
-function stubProfiles(displayName: string | null): ProfileClient {
-  return {
-    async getProfile(userId) {
-      return displayName === null ? null : { userId, displayName };
-    },
-  };
-}
-
-function webhook(profiles: ProfileClient = stubProfiles("คุณทดสอบ")) {
+function webhook() {
   return createWebhookHandler({
     channelSecret: CHANNEL_SECRET,
     store: createSupabaseMessageStore(client),
-    profiles,
   });
 }
 
@@ -75,17 +65,44 @@ describe("POST /api/line/webhook", () => {
     const board = await listRecentMessages(client);
     expect(board).toHaveLength(1);
     expect(board[0].body).toBe("โกโก้ปั่น 2 แก้วครับ");
-    expect(board[0].displayName).toBe("คุณทดสอบ");
+    expect(board[0].senderLineUserId).toBe(event.source.userId);
 
-    const [message] = await sql<{ sent_at: Date; line_user_id: string }[]>`
-      select m.sent_at, c.line_user_id
-      from public.messages m
-      join public.customers c on c.id = m.customer_id
+    const [message] = await sql<{ sent_at: Date; sender_line_user_id: string }[]>`
+      select sent_at, sender_line_user_id
+      from public.messages
     `;
     expect(message.sent_at.toISOString()).toBe(
       new Date(event.timestamp).toISOString(),
     );
-    expect(message.line_user_id).toBe(event.source.userId);
+    expect(message.sender_line_user_id).toBe(event.source.userId);
+  });
+
+  it("เก็บผู้ส่งบนแถวข้อความและไม่สร้างแถวลูกค้า", async () => {
+    const sender = "Ushop0000000000000000000000001";
+
+    for (const [index, text] of ["โกโก้ปั่น 2 แก้ว", "ส่งบ้านเลขที่ 42"].entries()) {
+      const response = await webhook()(
+        webhookRequest({
+          channelSecret: CHANNEL_SECRET,
+          payload: webhookPayload([
+            textMessageEvent({
+              webhookEventId: `01HTESTSENDER00000000000000${index}`,
+              userId: sender,
+              text,
+              timestamp: 1_790_000_000_000 + index * 5_000,
+            }),
+          ]),
+        }),
+      );
+      expect(response.status).toBe(200);
+    }
+
+    expect(await rowCounts()).toEqual({ events: 2, messages: 2, customers: 0 });
+
+    const rows = await sql<{ sender_line_user_id: string }[]>`
+      select sender_line_user_id from public.messages order by sent_at
+    `;
+    expect(rows.map((row) => row.sender_line_user_id)).toEqual([sender, sender]);
   });
 
   it("ปฏิเสธลายเซ็นที่ไม่ถูกต้องโดยไม่เขียนข้อมูลใดเลย", async () => {
@@ -127,22 +144,7 @@ describe("POST /api/line/webhook", () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject({ duplicate: 1 });
-    expect(await rowCounts()).toEqual({ events: 1, messages: 1, customers: 1 });
-  });
-
-  it("ยังบันทึกข้อความได้เมื่อดึงโปรไฟล์ผู้ส่งไม่สำเร็จ", async () => {
-    const response = await webhook(stubProfiles(null))(
-      webhookRequest({
-        channelSecret: CHANNEL_SECRET,
-        payload: webhookPayload([textMessageEvent()]),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-
-    const board = await listRecentMessages(client);
-    expect(board).toHaveLength(1);
-    expect(board[0].displayName).toBeNull();
+    expect(await rowCounts()).toEqual({ events: 1, messages: 1, customers: 0 });
   });
 
   it("ตอบ 200 ให้คำขอตรวจสอบ webhook ที่ไม่มี event", async () => {
@@ -182,5 +184,39 @@ describe("route handler ที่ผูกกับ Next.js", () => {
   it("export POST ให้ LINE เรียกได้", async () => {
     const route = await import("@/app/api/line/webhook/route");
     expect(typeof route.POST).toBe("function");
+  });
+
+  it("รับข้อความได้โดยไม่ต้องมี channel access token", async () => {
+    const route = await import("@/app/api/line/webhook/route");
+    const previousSecret = process.env.LINE_CHANNEL_SECRET;
+    const previousToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+
+    process.env.LINE_CHANNEL_SECRET = CHANNEL_SECRET;
+    delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+
+    try {
+      const response = await route.POST(
+        webhookRequest({
+          channelSecret: CHANNEL_SECRET,
+          payload: webhookPayload([textMessageEvent()]),
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ recorded: 1 });
+      expect(await rowCounts()).toEqual({ events: 1, messages: 1, customers: 0 });
+    } finally {
+      if (previousSecret === undefined) {
+        delete process.env.LINE_CHANNEL_SECRET;
+      } else {
+        process.env.LINE_CHANNEL_SECRET = previousSecret;
+      }
+
+      if (previousToken === undefined) {
+        delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+      } else {
+        process.env.LINE_CHANNEL_ACCESS_TOKEN = previousToken;
+      }
+    }
   });
 });
