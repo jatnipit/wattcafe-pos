@@ -77,20 +77,20 @@ SUPABASE_SERVICE_ROLE_KEY      =
 **ปลดล็อก:** ticket 02
 **หน้าเว็บ:** https://console.cloud.google.com/
 
-- [ ] สร้างโปรเจกต์ใหม่ชื่อ `wattcafe-pos`
-- [ ] เปิด **APIs & Services → OAuth consent screen**
+- [x] สร้างโปรเจกต์ใหม่ชื่อ `wattcafe-pos`
+- [x] เปิด **APIs & Services → OAuth consent screen**
   - ใน console เวอร์ชันใหม่เมนูนี้อยู่ในชื่อ **Google Auth Platform**
-- [ ] เลือก **User type: External** (Internal ต้องมี Google Workspace องค์กร)
-- [ ] กรอกชื่อแอป `Watt Cafe POS` และอีเมลสนับสนุน (อีเมลคุณ)
-- [ ] เลือก scopes เฉพาะ 3 ตัวนี้ ไม่ต้องเพิ่มอะไร:
+- [x] เลือก **User type: External** (Internal ต้องมี Google Workspace องค์กร)
+- [x] กรอกชื่อแอป `Watt Cafe POS` และอีเมลสนับสนุน (อีเมลคุณ)
+- [x] เลือก scopes เฉพาะ 3 ตัวนี้ ไม่ต้องเพิ่มอะไร:
   - `openid`
   - `.../auth/userinfo.email`
   - `.../auth/userinfo.profile`
   - เพิ่ม scope อื่นเมื่อไร Google อาจบังคับให้ผ่านการตรวจสอบนานเป็นสัปดาห์
-- [ ] เพิ่ม **Test users**: อีเมล Google ของเจ้าของร้านและพนักงานทุกคนที่จะใช้ระบบ
+- [x] เพิ่ม **Test users**: อีเมล Google ของเจ้าของร้านและพนักงานทุกคนที่จะใช้ระบบ
   - สถานะ Testing ยอมรับเฉพาะอีเมลในลิสต์ นี่คือด่านที่หนึ่งของ allowlist
   - โควตาสูงสุด 100 test users ซึ่งเกินพอสำหรับร้านเดียว
-- [ ] ยังไม่ต้องกด Publish to production
+- [x] ยังไม่ต้องกด Publish to production
 
 **หมายเหตุ:** แอปที่ขอแค่ email/profile/openid ไม่ต้องผ่าน Google verification และ authorization ของ test user **ไม่หมดอายุใน 7 วัน** (ข้อยกเว้นนี้ระบุไว้ในเอกสาร Google)
 
@@ -101,15 +101,15 @@ SUPABASE_SERVICE_ROLE_KEY      =
 **ปลดล็อก:** ticket 02
 **หน้าเว็บ:** https://console.cloud.google.com/apis/credentials
 
-- [ ] กด **Create credentials → OAuth client ID**
-- [ ] Application type: **Web application**
-- [ ] **Authorized JavaScript origins** เพิ่ม:
-  - [ ] `http://localhost:3000`
-  - [ ] `http://127.0.0.1:3000`
-- [ ] **Authorized redirect URIs** เพิ่ม 2 บรรทัดนี้ (คัดลอกจาก Supabase จะแม่นสุด):
-  - [ ] `http://127.0.0.1:54321/auth/v1/callback` (สำหรับ Supabase local)
-  - [ ] `https://<ref>.supabase.co/auth/v1/callback` (สำหรับ production)
-- [ ] กด Create แล้วคัดลอก **Client ID** และ **Client secret**
+- [x] กด **Create credentials → OAuth client ID**
+- [x] Application type: **Web application**
+- [x] **Authorized JavaScript origins** เพิ่ม:
+  - [x] `http://localhost:3000`
+  - [x] `http://127.0.0.1:3000`
+- [x] **Authorized redirect URIs** เพิ่ม 2 บรรทัดนี้ (คัดลอกจาก Supabase จะแม่นสุด):
+  - [x] `http://127.0.0.1:54321/auth/v1/callback` (สำหรับ Supabase local)
+  - [x] `https://<ref>.supabase.co/auth/v1/callback` (สำหรับ production)
+- [x] กด Create แล้วคัดลอก **Client ID** และ **Client secret**
 
 ```
 GOOGLE_CLIENT_ID      =
@@ -227,22 +227,17 @@ APP_BASE_URL =
 ## 9. GitHub secrets สำหรับ backup รายวัน
 
 **ปลดล็อก:** ticket 12
-**หน้าเว็บ:** https://supabase.com/dashboard/account/tokens
+**คู่มือละเอียด:** [setup-ops-repo.md](setup-ops-repo.md)
 
-- [ ] กด **Generate new token** ตั้งชื่อ `backup-action` แล้วคัดลอกค่า
-- [ ] ล็อกอิน `gh` ในเครื่อง: `gh auth login` (เลือก GitHub.com → HTTPS → Login with a web browser)
+backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` ไม่ใช่ repo นี้ เพราะไฟล์ dump มีข้อมูลลูกค้าและออเดอร์
+คู่มือข้างบนครอบคลุมตั้งแต่สร้าง repo, สร้าง R2 bucket, ใส่ secrets/variables, จนถึงทดสอบ restore
 
-```
-SUPABASE_ACCESS_TOKEN =
-```
+สรุปสิ่งที่ต้องมีใน `wattcafe-ops`:
 
-- [ ] ตั้ง secret และ variable ด้วยตัวเองด้วยคำสั่งนี้ (คำสั่งจะถามค่าทีละตัว จึงไม่ต้องพิมพ์ค่าลงใน command line และ agent ไม่ต้องเห็นค่า)
-
-```bash
-gh secret set SUPABASE_ACCESS_TOKEN
-gh secret set SUPABASE_DB_PASSWORD
-gh variable set SUPABASE_PROJECT_REF
-```
+| ชนิด | ชื่อ |
+|---|---|
+| Secret | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Variable | `SUPABASE_PROJECT_REF`, `R2_ENDPOINT`, `R2_BUCKET` |
 
 **ทำไมต้องมี:** Supabase Free **ไม่มี backup อัตโนมัติเลย** ถ้าไม่ทำ dump รายวัน ข้อมูลออเดอร์หายถาวรเมื่อเกิดปัญหา
 
@@ -252,8 +247,8 @@ gh variable set SUPABASE_PROJECT_REF
 
 - [ ] `.env.hosted` มีค่าครบ 12 ตัว (คุณเขียนเอง) และไม่ถูก commit (`.env*` ถูก gitignore แล้ว)
 - [ ] `git status --short` ไม่แสดงไฟล์ `.env` ใด ๆ
-- [ ] `gh secret list` แสดง `SUPABASE_ACCESS_TOKEN` และ `SUPABASE_DB_PASSWORD`
-- [ ] `gh variable list` แสดง `SUPABASE_PROJECT_REF`
+- [ ] `wattcafe-ops` → Settings → Secrets and variables → Actions มี secret ครบ 4 ตัว และ variable ครบ 3 ตัว (ตามข้อ 9)
+- [ ] Actions ของ `wattcafe-ops` รันแบบ manual ผ่าน และมีไฟล์ backup อยู่ใน R2
 - [ ] LINE: auto-reply และ greeting ปิดทั้งคู่
 - [ ] LINE: webhook Verify ผ่าน และ Use webhook เปิด
 - [ ] Google: test users มีอีเมลของทุกคนที่จะใช้ระบบ
@@ -264,21 +259,27 @@ gh variable set SUPABASE_PROJECT_REF
 
 ## ค่าทั้งหมดที่ต้องได้ (สรุปในที่เดียว)
 
-| ชื่อค่า                         | มาจาก                         | เก็บที่                         | ลับ |
-| ------------------------------- | ----------------------------- | ------------------------------- | --- |
-| `SUPABASE_PROJECT_REF`          | URL ของโปรเจกต์               | `.env.hosted` + gh variable     | ไม่ |
-| `SUPABASE_DB_PASSWORD`          | ตอนสร้างโปรเจกต์ (ครั้งเดียว) | `.env.hosted` + gh secret       | ใช่ |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys           | `.env.hosted`                   | ไม่ |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys           | `.env.hosted` + client bundle   | ไม่ |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` (server เท่านั้น) | ใช่ |
-| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env.hosted`                   | ไม่ |
-| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env.hosted`                   | ใช่ |
-| `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน              | `.env.hosted`                   | ไม่ |
-| `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted`                   | ใช่ |
-| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab        | `.env.hosted`                   | ใช่ |
-| `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard          | `.env.hosted`                   | ไม่ |
-| `APP_BASE_URL`                  | หลัง deploy                   | `.env.hosted`                   | ไม่ |
-| `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens       | gh secret เท่านั้น              | ใช่ |
+| ชื่อค่า                         | มาจาก                         | เก็บที่                          | ลับ |
+| ------------------------------- | ----------------------------- | -------------------------------- | --- |
+| `SUPABASE_PROJECT_REF`          | URL ของโปรเจกต์               | `.env.hosted` + ops variable     | ไม่ |
+| `SUPABASE_DB_PASSWORD`          | ตอนสร้างโปรเจกต์ (ครั้งเดียว) | `.env.hosted` + ops secret       | ใช่ |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys           | `.env.hosted`                    | ไม่ |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys           | `.env.hosted` + client bundle    | ไม่ |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` (server เท่านั้น)  | ใช่ |
+| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env.hosted`                    | ไม่ |
+| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env.hosted`                    | ใช่ |
+| `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน              | `.env.hosted`                    | ไม่ |
+| `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted`                    | ใช่ |
+| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab        | `.env.hosted`                    | ใช่ |
+| `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard          | `.env.hosted`                    | ไม่ |
+| `APP_BASE_URL`                  | หลัง deploy                   | `.env.hosted`                    | ไม่ |
+| `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens       | ops secret เท่านั้น              | ใช่ |
+| `R2_ACCESS_KEY_ID`              | Cloudflare R2 API token       | ops secret เท่านั้น              | ใช่ |
+| `R2_SECRET_ACCESS_KEY`          | Cloudflare R2 API token       | ops secret เท่านั้น              | ใช่ |
+| `R2_ENDPOINT`                   | Cloudflare R2 Overview        | ops variable                     | ไม่ |
+| `R2_BUCKET`                     | ตั้งเองตอนสร้าง bucket        | ops variable                     | ไม่ |
+
+> `ops` ในตารางนี้หมายถึง private repo `wattcafe-ops` ตามข้อ 9 — ค่าเหล่านี้**ไม่**อยู่ใน `.env` ของ repo แอป
 
 ## `.env` สองไฟล์ที่ต้องแยกกัน
 
