@@ -124,6 +124,9 @@ Status: ready-for-agent
 | Endpoint | ผู้ใช้ | พฤติกรรม |
 |---|---|---|
 | `POST /api/line/webhook` | ไม่มี (ใช้ signature) | รับ event, dedupe, เก็บข้อความ, รวมเข้า draft, ล้างข้อมูลรายวัน, ตอบ 200 |
+| `GET /api/admin/users` | Super Admin | รายชื่อบัญชีทั้งหมด |
+| `POST /api/admin/users` | Super Admin | สร้างบัญชี Staff ล่วงหน้าด้วยอีเมลและชื่อ; `role` ที่ส่งมาถูกเมิน |
+| `PATCH /api/admin/users/:id` | Super Admin | ระงับหรือเปิดบัญชี; ระงับบัญชีตัวเองได้ `409` |
 | `GET /api/orders?date=&status=` | Staff | รายการออเดอร์ของวัน (ไม่รวมในถังขยะ) |
 | `POST /api/orders` | Staff | สร้างออเดอร์เอง |
 | `PATCH /api/orders/:id` | Staff | แก้รายการ/ชื่อ/ที่อยู่ พร้อม `version` |
@@ -187,9 +190,9 @@ Status: ready-for-agent
 **Seam 1 — HTTP surface + order lifecycle (integration, Postgres จริง)**
 ยิง `Request` เข้า route handler โดยตรง (ไม่ต้องเปิดพอร์ต) แล้วตรวจผลจากฐานข้อมูลจริง ครอบ: signature, dedupe, เก็บข้อความ, รวมข้อความตามหน้าต่าง 10 วินาที, จับคำ, ยืนยันพร้อมราคาเริ่มต้น, transition, ยกเลิก, การชำระเงิน, ถังขยะ/กู้คืน, รอบล้างรายวัน, รายงาน และการตรวจสิทธิ์
 - ไม่ mock Postgres และไม่ mock LINE (ไม่มี call ขาออก)
-- session ใช้ JWT จริงที่ mint จาก secret ของ Supabase local
+- session ในเทสต์คือ JWT จริงจาก GoTrue: สร้าง auth user ด้วย admin API แล้วล็อกอินด้วยรหัสผ่านผ่าน cookie jar เดียวกับที่แอปอ่าน (Google OAuth ทำในเทสต์ไม่ได้)
 - webhook fixture เป็น payload ดิบที่เซ็นด้วย channel secret สำหรับเทส
-- แต่ละเทสอยู่ใน transaction ที่ rollback
+- แต่ละเทสเริ่มจากตารางว่าง (`truncate`) และไฟล์เทสต์รันทีละไฟล์ เพราะทุกไฟล์ใช้ฐานข้อมูล local ก้อนเดียวกัน
 
 **Seam 2 — Term Matcher (pure function)**
 `suggestItems(dictionary, text)` ทดสอบด้วย corpus ข้อความไทยจริง 100–200 ประโยค ครอบ alias, คำยาวสุดก่อน, การไม่นับซ้ำ, จำนวนทุกรูปแบบ, normalize, คำแปลก, และเคส "โกโก้ปั่น"

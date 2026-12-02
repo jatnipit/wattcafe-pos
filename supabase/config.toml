@@ -157,11 +157,17 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-site_url = "http://127.0.0.1:3000"
+site_url = "http://localhost:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# ต้องมี /auth/callback ของทั้ง localhost และ 127.0.0.1 เพราะเบราว์เซอร์อาจเปิดคนละแบบ
+additional_redirect_urls = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:3000/auth/callback",
+  "http://127.0.0.1:3000/auth/callback"
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -174,7 +180,9 @@ enable_refresh_token_rotation = true
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project.
-enable_signup = true
+# ปิดให้ตรงกับ production (ADR-0004): บัญชีต้องถูกสร้างล่วงหน้าด้วย admin API
+# หรือสคริปต์ scripts/grant-super-admin.mjs
+enable_signup = false
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -219,6 +227,8 @@ web3 = 30
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.
+# คงเป็น true: ค่านี้คุม "อีเมล provider" ทั้งหมด ถ้าปิดจะล็อกอินด้วยรหัสผ่านไม่ได้
+# การปิดรับสมัครสมาชิกใช้ [auth] enable_signup = false แทน (ADR-0004)
 enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
@@ -335,6 +345,23 @@ url = ""
 skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
 email_optional = false
+
+# Google ใช้ทั้ง local และ production (ADR-0004)
+# Supabase CLI แทนค่า env() จาก .env ที่ root เท่านั้น (ไม่ใช่ .env.local)
+# redirect_uri ต้องตรงกับ Authorized redirect URI ใน Google Cloud เป๊ะ ๆ
+# ถ้าไม่ตั้ง จะได้ error "Unsupported provider: provider is not enabled" ตอนกดล็อกอิน
+[auth.external.google]
+enabled = true
+client_id = "env(GOOGLE_CLIENT_ID)"
+# DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
+secret = "env(GOOGLE_CLIENT_SECRET)"
+# local เท่านั้น: production ตั้งค่า provider ใน Supabase dashboard (checklist ข้อ 5)
+redirect_uri = "http://127.0.0.1:54321/auth/v1/callback"
+# Overrides the default auth provider URL. Used to support self-hosted gitlab, single-tenant Azure,
+# or any other third-party OIDC providers.
+url = ""
+# If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
+skip_nonce_check = true
 
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.
 # You can configure "web3" rate limit in the [auth.rate_limit] section and set up [auth.captcha] if self-hosting.

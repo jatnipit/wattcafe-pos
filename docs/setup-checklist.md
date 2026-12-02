@@ -107,7 +107,7 @@ SUPABASE_SERVICE_ROLE_KEY      =
   - [x] `http://localhost:3000`
   - [x] `http://127.0.0.1:3000`
 - [x] **Authorized redirect URIs** เพิ่ม 2 บรรทัดนี้ (คัดลอกจาก Supabase จะแม่นสุด):
-  - [x] `http://127.0.0.1:54321/auth/v1/callback` (สำหรับ Supabase local)
+  - [x] `http://127.0.0.1:54321/auth/v1/callback` (สำหรับ Supabase local — ต้องตรงกับ `redirect_uri` ใน `supabase/config.toml`)
   - [x] `https://<ref>.supabase.co/auth/v1/callback` (สำหรับ production)
 - [x] กด Create แล้วคัดลอก **Client ID** และ **Client secret**
 
@@ -117,6 +117,8 @@ GOOGLE_CLIENT_SECRET  =
 ```
 
 > URL ของ Cloudflare Workers จะมาเพิ่มใน origins/redirect ตอนข้อ 8 หลังจาก deploy เสร็จ
+>
+> ค่า local callback ข้างบนถูกใช้โดย `[auth.external.google]` ใน `supabase/config.toml` ซึ่งเปิด `skip_nonce_check = true` ให้แล้ว (จำเป็นสำหรับ Google sign-in บน local) ถ้าแก้ `redirect_uri` ใน config ต้องแก้ใน Google Cloud ให้ตรงกันเป๊ะ
 
 ---
 
@@ -142,6 +144,43 @@ GOOGLE_CLIENT_SECRET  =
 
 ---
 
+## 5.1 เปิด Google provider บน Supabase local
+
+**ปลดล็อก:** ticket 02 (ทดสอบล็อกอินบนเครื่อง)
+**ไฟล์:** `supabase/config.toml` (เปิด provider แล้ว) + `.env` ที่ root (คุณสร้างและใส่ค่าเอง)
+
+`supabase/config.toml` มีบล็อก `[auth.external.google]` ที่ `enabled = true` แล้ว แต่ Supabase CLI จะแทนค่า `env(GOOGLE_CLIENT_ID)` / `env(GOOGLE_CLIENT_SECRET)` จากไฟล์ **`.env` ที่ root โปรเจกต์เท่านั้น** ไม่ได้อ่าน `.env.local` (ไฟล์นั้นใช้กับ Next.js) ถ้าไม่พบค่า CLI จะส่งข้อความ `env(GOOGLE_CLIENT_ID)` ไปให้ GoTrue ตรง ๆ แล้วล็อกอินจะพัง
+
+- [ ] สร้างไฟล์ `.env` ใหม่ที่ root โปรเจกต์ (ระดับเดียวกับ `package.json`) แล้วพิมพ์สองบรรทัดนี้ด้วยค่าจากข้อ 4 (ค่าเดียวกับที่ใช้ใน `.env.hosted`)
+
+  ```
+  GOOGLE_CLIENT_ID=...
+  GOOGLE_CLIENT_SECRET=...
+  ```
+
+  - ไฟล์ `.env` ถูก gitignore อยู่แล้ว (`git status --short` ต้องไม่เห็น)
+  - ไม่ต้องคัดลอกทั้ง `.env.example` มาก็ได้ ใส่เฉพาะสองบรรทัดนี้พอ
+
+- [ ] ตรวจว่า `.env` บันทึกเป็น UTF-8 **without BOM** (กับดักข้อ 8)
+- [ ] รันคำสั่งนี้ในโฟลเดอร์โปรเจกต์ เพื่อให้ GoTrue โหลด config ใหม่
+
+  ```powershell
+  npx supabase stop
+  npx supabase start
+  ```
+
+- [ ] เปิด `http://localhost:3000` แล้วกดล็อกอินด้วย Google ต้องผ่านและกลับมาที่กระดาน
+
+**ถ้ายังไม่ผ่าน:**
+
+- `Unsupported provider: provider is not enabled` → ยังไม่ได้ restart หลังแก้ `config.toml` หรือ CLI อ่าน `.env` ไม่ได้ (ไฟล์มี BOM / ชื่อตัวแปรสะกดผิด / ไฟล์อยู่ผิดที่)
+- `redirect_uri_mismatch` → ค่าใน Google Cloud ข้อ 4 ไม่ตรงกับ `http://127.0.0.1:54321/auth/v1/callback`
+- `invalid_client` หรือหน้าจอ Google ฟ้อง client ไม่ถูกต้อง → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` ใน `.env` ว่างหรือสลับกัน
+
+> production ไม่ได้อ่านบล็อกนี้จาก `config.toml` — ตั้ง provider ใน Supabase dashboard ตามข้อ 5 แยกกัน
+
+---
+
 ## 6. สร้างบัญชี Super Admin ล่วงหน้า
 
 **ปลดล็อก:** ticket 02
@@ -156,7 +195,31 @@ GOOGLE_CLIENT_SECRET  =
 SUPER_ADMIN_EMAIL =
 ```
 
-**หมายเหตุ:** ขั้นนี้แค่ทำให้อีเมลมีบัญชีอยู่ใน Supabase Auth การกำหนดบทบาท `Super Admin` ในฐานข้อมูลของแอปเป็นงานของ ticket 02 (ไม่ใช่ติ๊กในเอกสารนี้)
+**หมายเหตุ:** สองขั้นนี้ทำให้อีเมลมีบัญชีอยู่ใน Supabase Auth เท่านั้น ยังไม่ทำให้เข้าใช้งานได้ เพราะบทบาท `Super Admin` อยู่ในฐานข้อมูลของแอป — ต้องทำข้อ 6.1 ต่อ
+
+### 6.1 กำหนดบัญชี Super Admin ในฐานข้อมูลแอป
+
+**ต้องมีก่อน:** `.env.local` จากข้อ 2 (ใช้ `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`)
+
+- [x] รันสคริปต์นี้ในโฟลเดอร์โปรเจกต์ (สคริปต์เป็น idempotent รันซ้ำได้)
+
+  ```powershell
+  npm run auth:grant-super-admin -- owner@example.com "ชื่อเจ้าของร้าน"
+  ```
+
+- [ ] ถ้าล็อกอินแล้วเจอ `Unsupported provider: provider is not enabled` ให้ทำข้อ 5.1 ก่อน
+- [ ] เปิด `http://localhost:3000` แล้วล็อกอินด้วย Google ต้องเห็นกระดานและเมนู "จัดการบัญชี"
+- [ ] ตรวจในตาราง `public.users` ว่ามีแถวของเจ้าของร้าน `role = super_admin` และ `supabase_user_id` ไม่ว่าง
+
+**สำหรับ production** ใช้ไฟล์ env ของ hosted แทน:
+
+```powershell
+node --env-file-if-exists=.env.hosted scripts/grant-super-admin.mjs owner@example.com "ชื่อเจ้าของร้าน"
+```
+
+> ใช้สคริปต์เดียวกันนี้กู้คืนสิทธิ์หลัง restore backup (คู่มือ `setup-ops-repo.md` อธิบายว่าตาราง `auth.users` ไม่ได้อยู่ใน dump จึงต้องสร้าง auth user ใหม่แล้วผูกด้วยอีเมล)
+
+**หมายเหตุ:** `npm test` และ `npm run db:reset` ล้างตาราง `users` ของ local ทุกครั้ง หลังรันสองคำสั่งนั้นให้รันสคริปต์นี้ใหม่ถ้าต้องการเข้าใช้บนเครื่อง
 
 ---
 
@@ -253,8 +316,9 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 - [ ] LINE: auto-reply และ greeting ปิดทั้งคู่
 - [ ] LINE: webhook Verify ผ่าน และ Use webhook เปิด
 - [ ] Google: test users มีอีเมลของทุกคนที่จะใช้ระบบ
+- [ ] Google: provider เปิดทั้ง local (ข้อ 5.1) และ production (ข้อ 5)
 - [ ] Supabase: Allow new users to sign up ปิดอยู่
-- [ ] Supabase: มีบัญชี Super Admin ของเจ้าของร้าน
+- [ ] สร้างบัญชี Super Admin ของเจ้าของร้านใน Supabase Auth (ข้อ 6) และผูกบทบาทในตาราง `public.users` ด้วย `npm run auth:grant-super-admin` (ข้อ 6.1)
 
 ---
 
@@ -267,8 +331,8 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys           | `.env.hosted`                    | ไม่ |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys           | `.env.hosted` + client bundle    | ไม่ |
 | `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` (server เท่านั้น)  | ใช่ |
-| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env.hosted`                    | ไม่ |
-| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env.hosted`                    | ใช่ |
+| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ไม่ |
+| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ใช่ |
 | `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน              | `.env.hosted`                    | ไม่ |
 | `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted`                    | ใช่ |
 | `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab        | `.env.hosted`                    | ใช่ |
@@ -283,14 +347,17 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 
 > `ops` ในตารางนี้หมายถึง private repo `wattcafe-ops` ตามข้อ 9 — ค่าเหล่านี้**ไม่**อยู่ใน `.env` ของ repo แอป
 
-## `.env` สองไฟล์ที่ต้องแยกกัน
+## `.env` สามไฟล์ที่ต้องแยกกัน
 
 | ไฟล์          | ใช้เมื่อ                        | ค่า                                             | ใครเขียน    |
 | ------------- | ------------------------------- | ----------------------------------------------- | ----------- |
+| `.env`        | Supabase CLI แทนค่า `env()` ใน `config.toml` ตอน `supabase start` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | คุณเขียนเอง |
 | `.env.local`  | `npm run dev` และเทสต์บนเครื่อง | ชี้ไป Supabase local (`http://127.0.0.1:54321`) | คุณเขียนเอง |
 | `.env.hosted` | อ้างอิงค่าจริงของ production    | ชี้ไปโปรเจกต์ Supabase บนคลาวด์                 | คุณเขียนเอง |
 
-> แยกสองไฟล์เพราะถ้า `npm run dev` ชี้ไป production โดยไม่ตั้งใจ การทดสอบจะเขียนข้อมูลลงฐานข้อมูลจริง
+> แยกไฟล์เพราะถ้า `npm run dev` ชี้ไป production โดยไม่ตั้งใจ การทดสอบจะเขียนข้อมูลลงฐานข้อมูลจริง
+>
+> `.env` ที่ root ใช้เฉพาะค่า Google สำหรับ Supabase CLI — Next.js อ่านไฟล์นี้ด้วย แต่ `.env.local` มีลำดับความสำคัญสูงกว่า จึงไม่กระทบค่าที่แอปใช้
 
 ### เขียนไฟล์ `.env` ด้วยตัวเอง
 
@@ -303,11 +370,14 @@ agent ถูกห้ามอ่านและเขียนไฟล์ `.en
    Copy-Item .env.example .env.hosted   # สำหรับอ้างอิงค่า production
    ```
 
+   ส่วน `.env` ที่ root สำหรับ Supabase CLI ไม่ต้องคัดลอกทั้งไฟล์ — สร้างใหม่แล้วใส่เฉพาะ `GOOGLE_CLIENT_ID` กับ `GOOGLE_CLIENT_SECRET` (ข้อ 5.1)
+
 2. **เติมค่าเฉพาะบรรทัดที่ต้องใช้** — เปิดด้วย editor เช่น `code .env.local`
    - รูปแบบคือ `ชื่อ=ค่า` ห้ามมีช่องว่างรอบ `=` และไม่ต้องใส่เครื่องหมายคำพูด
    - บรรทัดที่ขึ้นต้นด้วย `#` เป็น comment ปล่อยไว้ได้
    - ไฟล์ไหนใช้ค่าไหนดูจากหัวข้อใน `.env.example` และตารางค่าทั้งหมดด้านบน
    - `.env.local` ใช้ค่าจาก `npx supabase status` (`API_URL`, `ANON_KEY`, `SERVICE_ROLE_KEY`) ส่วน LINE ใช้ค่า dummy อะไรก็ได้ตอนเทสต์บนเครื่อง
+   - `.env` ที่ root ต้องมี `GOOGLE_CLIENT_ID` และ `GOOGLE_CLIENT_SECRET` เพราะ Supabase CLI แทนค่า `env()` ใน `config.toml` จากไฟล์นี้ตอน `supabase start` (ข้อ 5.1)
 
 3. **บันทึกเป็น UTF-8 without BOM** — ถ้าแก้ด้วย PowerShell 5.1 ให้ระวัง BOM (กับดักข้อ 8) วิธีที่ปลอดภัยคือใช้ VS Code แล้วดูมุมขวาล่างให้เป็น `UTF-8`
 
@@ -330,4 +400,7 @@ agent ถูกห้ามอ่านและเขียนไฟล์ `.en
 5. **ลืมเพิ่ม test user ใน Google** — อีเมลที่ไม่อยู่ในลิสต์จะล็อกอินไม่ได้ แม้จะสร้างบัญชีใน Supabase แล้ว
 6. **Supabase Free pause หลังไม่มี activity 1 สัปดาห์** — ถ้าร้านหยุดยาว ต้องกด Resume ใน dashboard ก่อนใช้งาน
 7. **พอร์ต 54321–54324 ชนกับ Supabase local ของโปรเจกต์อื่น** — ถ้า `supabase start` ฟ้อง `port is already allocated` ให้หา container ที่จองอยู่ด้วย `docker ps` แล้วหยุดด้วย `docker stop <id>` (ของโปรเจกต์อื่นจะกลับมาได้ด้วย `supabase start` ในโฟลเดอร์นั้น)
-8. **`.env.local` ที่มี BOM ทำให้ Supabase CLI อ่าน config ไม่ได้** — ถ้าเจอ `failed to parse environment file ... unexpected character` ให้บันทึกไฟล์เป็น UTF-8 **without BOM** (Windows PowerShell 5.1 `Set-Content -Encoding utf8` เติม BOM ให้)
+   - container ของ Supabase CLI ตั้ง restart policy เป็น `always` จึงกลับมารันเองทุกครั้งที่เปิด Docker Desktop ถ้าไม่อยากให้ชนซ้ำ ให้สั่ง `docker update --restart=no <ชื่อ container>` ของโปรเจกต์นั้นก่อน `docker stop` (ครั้งต่อไปที่รัน `supabase start` ในโปรเจกต์นั้น policy จะกลับเป็น `always` อีก)
+8. **`.env` หรือ `.env.local` ที่มี BOM ทำให้ Supabase CLI อ่าน config ไม่ได้** — ถ้าเจอ `failed to parse environment file ... unexpected character` ให้บันทึกไฟล์เป็น UTF-8 **without BOM** (Windows PowerShell 5.1 `Set-Content -Encoding utf8` เติม BOM ให้)
+9. **`Unsupported provider: provider is not enabled` ตอนล็อกอิน local** — `supabase/config.toml` ยังไม่เปิด `[auth.external.google]` หรือแก้แล้วแต่ยังไม่ได้ `npx supabase stop` แล้ว `npx supabase start` (ข้อ 5.1)
+10. **Google local ขึ้น `invalid_client` หรือ `redirect_uri_mismatch`** — `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` ใน `.env` (root) ว่างหรือสลับกัน หรือ redirect URI ใน Google Cloud ไม่ตรงกับ `http://127.0.0.1:54321/auth/v1/callback` เป๊ะ ๆ

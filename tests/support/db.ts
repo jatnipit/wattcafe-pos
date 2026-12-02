@@ -15,7 +15,11 @@ export function createTestSql(): TestSql {
  */
 export async function resetData(sql: TestSql): Promise<void> {
   await sql`
-    truncate table public.messages, public.webhook_events, public.customers
+    truncate table
+      public.messages,
+      public.webhook_events,
+      public.customers,
+      public.users
     restart identity cascade
   `;
 }
