@@ -17,7 +17,7 @@
 - [x] **Node.js** ติดตั้งแล้ว (มีอยู่: v26.13.0)
 - [x] **Git Bash** ใช้ได้ที่ `C:\Program Files\Git\bin\bash.exe` (มีอยู่)
   - หมายเหตุ: `bash` ที่อยู่ใน PATH คือ WSL ซึ่งยังไม่ได้ติดตั้ง ถ้าเจอ error แปลก ๆ ให้เรียก Git Bash ตรง ๆ
-- [ ] **GitHub CLI (`gh`)** — ยังไม่มีในเครื่อง ติดตั้งด้วย `winget install --id GitHub.cli` แล้วเปิด terminal ใหม่
+- [x] **GitHub CLI (`gh`)** — ยังไม่มีในเครื่อง ติดตั้งด้วย `winget install --id GitHub.cli` แล้วเปิด terminal ใหม่
   - ใช้สำหรับส่งค่าเข้า GitHub Actions (ข้อ 6) ถ้าไม่อยากติดตั้ง ข้ามได้แล้วไปตั้ง secret ในหน้าเว็บเอง
 
 **ทำไมต้องมี:** สามข้อแรกปลดล็อก ticket 01 (รันบนเครื่อง) ส่วน `gh` ปลดล็อก ticket 12 (backup)
@@ -125,18 +125,18 @@ GOOGLE_CLIENT_SECRET  =
 **ปลดล็อก:** ticket 02
 **หน้าเว็บ:** `https://supabase.com/dashboard/project/<ref>/auth/providers`
 
-- [ ] เปิด provider **Google**
-- [ ] วาง Client ID และ Client secret จากข้อ 4
+- [x] เปิด provider **Google**
+- [x] วาง Client ID และ Client secret จากข้อ 4
 - [ ] คัดลอก **Callback URL** ที่หน้านี้แสดง แล้วเทียบกับ redirect URI ในข้อ 4 ต้องตรงกันเป๊ะ
   - ถ้าไม่ตรง จะได้ error `redirect_uri_mismatch` ตอนล็อกอิน
-- [ ] กด Save
+- [x] กด Save
 
 **หน้าเว็บ:** `https://supabase.com/dashboard/project/<ref>/auth/sign-in`
 
-- [ ] ปิด **Allow new users to sign up**
+- [x] ปิด **Allow new users to sign up**
   - ผลคือ "มีแต่บัญชีที่มีอยู่แล้วเท่านั้นที่ล็อกอินได้" ซึ่งเป็นกลไกหลักของ ADR-0004
 - [ ] ตั้ง **Site URL** เป็น URL ของ Workers (ใส่ทีหลังได้ถ้ายังไม่ deploy)
-- [ ] เพิ่ม `http://localhost:3000` ใน Redirect URLs สำหรับ dev
+- [x] เพิ่ม `http://localhost:3000` ใน Redirect URLs สำหรับ dev
 
 **ตรวจว่าเสร็จ:** ลองล็อกอินด้วยอีเมลที่ยังไม่มีในระบบ ต้องถูกปฏิเสธ (จะทดสอบจริงตอน ticket 02)
 
@@ -147,10 +147,10 @@ GOOGLE_CLIENT_SECRET  =
 **ปลดล็อก:** ticket 02
 **หน้าเว็บ:** `https://supabase.com/dashboard/project/<ref>/auth/users`
 
-- [ ] กด **Add user → Create new user**
-- [ ] กรอกอีเมล Google ของเจ้าของร้าน
-- [ ] เปิด **Auto Confirm User** (ไม่ต้องส่งอีเมลยืนยัน)
-- [ ] กด Create
+- [x] กด **Add user → Create new user**
+- [x] กรอกอีเมล Google ของเจ้าของร้าน
+- [x] เปิด **Auto Confirm User** (ไม่ต้องส่งอีเมลยืนยัน)
+- [x] กด Create
 
 ```
 SUPER_ADMIN_EMAIL =
@@ -168,8 +168,8 @@ SUPER_ADMIN_EMAIL =
 - [ ] สร้าง **Provider** ใหม่ ชื่อร้าน
 - [ ] สร้าง channel ชนิด **Messaging API**
 - [ ] กรอกชื่อร้าน, หมวดหมู่, อีเมล
-- [ ] ไปที่แท็บ **Basic settings** แล้วคัดลอก **Channel secret**
-- [ ] ไปที่แท็บ **Messaging API** เลื่อนหา **Channel access token** แล้วกด **Issue**
+- [x] ไปที่แท็บ **Basic settings** แล้วคัดลอก **Channel secret**
+- [x] ไปที่แท็บ **Messaging API** เลื่อนหา **Channel access token** แล้วกด **Issue**
   - ถ้าไม่กด Issue จะไม่มี token ให้ใช้
 
 ```
@@ -181,13 +181,13 @@ LINE_CHANNEL_ACCESS_TOKEN  =
 
 **หน้าเว็บ:** https://manager.line.biz/
 
-- [ ] ไปที่ **Settings → Response settings**
-- [ ] **ปิด Auto-reply messages**
-- [ ] **ปิด Greeting messages**
+- [x] ไปที่ **Settings → Response settings**
+- [x] **ปิด Auto-reply messages**
+- [x] **ปิด Greeting messages**
 
 > ⚠ ห้ามข้ามสองข้อนี้ ถ้าเปิดไว้ LINE จะส่งข้อความหาลูกค้าเอง ซึ่งขัด ADR-0002 (ระบบต้องไม่ส่งข้อความออกเลย) ทั้งที่โค้ดเราไม่ได้ส่งอะไร
 
-- [ ] เปิด **Chat** ไว้ เพื่อให้ร้านพิมพ์ตอบลูกค้าเองได้ตามปกติ
+- [x] เปิด **Chat** ไว้ เพื่อให้ร้านพิมพ์ตอบลูกค้าเองได้ตามปกติ
 
 > ยังไม่ต้องตั้ง Webhook URL ตอนนี้ — รอจน deploy เสร็จ (ข้อ 8)
 
@@ -198,9 +198,9 @@ LINE_CHANNEL_ACCESS_TOKEN  =
 **ปลดล็อก:** ticket 03
 **หน้าเว็บ:** https://dash.cloudflare.com/
 
-- [ ] สมัคร/ล็อกอิน Cloudflare
-- [ ] ในเครื่อง รัน `npx wrangler login` แล้วกด Allow ในเบราว์เซอร์
-- [ ] คัดลอก **Account ID** จาก URL ของ dashboard หรือแถบด้านข้างของ Workers & Pages
+- [x] สมัคร/ล็อกอิน Cloudflare
+- [x] ในเครื่อง รัน `npx wrangler login` แล้วกด Allow ในเบราว์เซอร์
+- [x] คัดลอก **Account ID** จาก URL ของ dashboard หรือแถบด้านข้างของ Workers & Pages
 
 ```
 CLOUDFLARE_ACCOUNT_ID =
@@ -237,7 +237,8 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | ชนิด | ชื่อ |
 |---|---|
 | Secret | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
-| Variable | `SUPABASE_PROJECT_REF`, `R2_ENDPOINT`, `R2_BUCKET` |
+| Secret (ไม่บังคับ) | `NOTIFY_WEBHOOK_URL` — Discord/Slack webhook แจ้งเมื่อ backup ล้มเหลว |
+| Variable | `SUPABASE_PROJECT_REF`, `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_AGE_RECIPIENT` |
 
 **ทำไมต้องมี:** Supabase Free **ไม่มี backup อัตโนมัติเลย** ถ้าไม่ทำ dump รายวัน ข้อมูลออเดอร์หายถาวรเมื่อเกิดปัญหา
 
@@ -247,7 +248,7 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 
 - [ ] `.env.hosted` มีค่าครบ 12 ตัว (คุณเขียนเอง) และไม่ถูก commit (`.env*` ถูก gitignore แล้ว)
 - [ ] `git status --short` ไม่แสดงไฟล์ `.env` ใด ๆ
-- [ ] `wattcafe-ops` → Settings → Secrets and variables → Actions มี secret ครบ 4 ตัว และ variable ครบ 3 ตัว (ตามข้อ 9)
+- [ ] `wattcafe-ops` → Settings → Secrets and variables → Actions มี secret ครบ 4 ตัว และ variable ครบ 4 ตัว (ตามข้อ 9)
 - [ ] Actions ของ `wattcafe-ops` รันแบบ manual ผ่าน และมีไฟล์ backup อยู่ใน R2
 - [ ] LINE: auto-reply และ greeting ปิดทั้งคู่
 - [ ] LINE: webhook Verify ผ่าน และ Use webhook เปิด
@@ -278,6 +279,7 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | `R2_SECRET_ACCESS_KEY`          | Cloudflare R2 API token       | ops secret เท่านั้น              | ใช่ |
 | `R2_ENDPOINT`                   | Cloudflare R2 Overview        | ops variable                     | ไม่ |
 | `R2_BUCKET`                     | ตั้งเองตอนสร้าง bucket        | ops variable                     | ไม่ |
+| `BACKUP_AGE_RECIPIENT`          | `age-keygen` (ข้อ 5.2 ของคู่มือ ops) | ops variable              | ไม่ |
 
 > `ops` ในตารางนี้หมายถึง private repo `wattcafe-ops` ตามข้อ 9 — ค่าเหล่านี้**ไม่**อยู่ใน `.env` ของ repo แอป
 
