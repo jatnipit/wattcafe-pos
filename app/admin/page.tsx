@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { connection } from "next/server";
 
 import { requireSuperAdmin } from "@/src/auth/guards";
 import { listAppUsers, type AppUser } from "@/src/auth/users";
@@ -44,6 +45,10 @@ export default function AdminPage({ searchParams }: PageProps<"/admin">) {
 async function AdminContent({
   searchParams,
 }: Pick<PageProps<"/admin">, "searchParams">) {
+  // ต้อง defer ไปตอนมี request จริง: Supabase auth client อ่าน Date.now()
+  // เพื่อตรวจอายุ token ซึ่งเป็น sync IO ที่ prerender ไม่ได้
+  await connection();
+
   const viewer = await requireSuperAdmin();
   const users = await listAppUsers(createServiceClient());
   const params = await searchParams;

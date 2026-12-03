@@ -151,7 +151,7 @@ GOOGLE_CLIENT_SECRET  =
 
 `supabase/config.toml` มีบล็อก `[auth.external.google]` ที่ `enabled = true` แล้ว แต่ Supabase CLI จะแทนค่า `env(GOOGLE_CLIENT_ID)` / `env(GOOGLE_CLIENT_SECRET)` จากไฟล์ **`.env` ที่ root โปรเจกต์เท่านั้น** ไม่ได้อ่าน `.env.local` (ไฟล์นั้นใช้กับ Next.js) ถ้าไม่พบค่า CLI จะส่งข้อความ `env(GOOGLE_CLIENT_ID)` ไปให้ GoTrue ตรง ๆ แล้วล็อกอินจะพัง
 
-- [ ] สร้างไฟล์ `.env` ใหม่ที่ root โปรเจกต์ (ระดับเดียวกับ `package.json`) แล้วพิมพ์สองบรรทัดนี้ด้วยค่าจากข้อ 4 (ค่าเดียวกับที่ใช้ใน `.env.hosted`)
+- [x] สร้างไฟล์ `.env` ใหม่ที่ root โปรเจกต์ (ระดับเดียวกับ `package.json`) แล้วพิมพ์สองบรรทัดนี้ด้วยค่าจากข้อ 4 (ค่าเดียวกับที่ใช้ใน `.env.hosted`)
 
   ```
   GOOGLE_CLIENT_ID=...
@@ -161,15 +161,15 @@ GOOGLE_CLIENT_SECRET  =
   - ไฟล์ `.env` ถูก gitignore อยู่แล้ว (`git status --short` ต้องไม่เห็น)
   - ไม่ต้องคัดลอกทั้ง `.env.example` มาก็ได้ ใส่เฉพาะสองบรรทัดนี้พอ
 
-- [ ] ตรวจว่า `.env` บันทึกเป็น UTF-8 **without BOM** (กับดักข้อ 8)
-- [ ] รันคำสั่งนี้ในโฟลเดอร์โปรเจกต์ เพื่อให้ GoTrue โหลด config ใหม่
+- [x] ตรวจว่า `.env` บันทึกเป็น UTF-8 **without BOM** (กับดักข้อ 8)
+- [x] รันคำสั่งนี้ในโฟลเดอร์โปรเจกต์ เพื่อให้ GoTrue โหลด config ใหม่
 
   ```powershell
   npx supabase stop
   npx supabase start
   ```
 
-- [ ] เปิด `http://localhost:3000` แล้วกดล็อกอินด้วย Google ต้องผ่านและกลับมาที่กระดาน
+- [x] เปิด `http://localhost:3000` แล้วกดล็อกอินด้วย Google ต้องผ่านและกลับมาที่กระดาน
 
 **ถ้ายังไม่ผ่าน:**
 
@@ -207,9 +207,13 @@ SUPER_ADMIN_EMAIL =
   npm run auth:grant-super-admin -- owner@example.com "ชื่อเจ้าของร้าน"
   ```
 
-- [ ] ถ้าล็อกอินแล้วเจอ `Unsupported provider: provider is not enabled` ให้ทำข้อ 5.1 ก่อน
-- [ ] เปิด `http://localhost:3000` แล้วล็อกอินด้วย Google ต้องเห็นกระดานและเมนู "จัดการบัญชี"
-- [ ] ตรวจในตาราง `public.users` ว่ามีแถวของเจ้าของร้าน `role = super_admin` และ `supabase_user_id` ไม่ว่าง
+- [x] ถ้าล็อกอินแล้วเจอ `Unsupported provider: provider is not enabled` ให้ทำข้อ 5.1 ก่อน
+- [x] เปิด `http://localhost:3000` แล้วล็อกอินด้วย Google ต้องเห็นกระดานและเมนู "จัดการบัญชี"
+- [x] ตรวจในตาราง `public.users` ว่ามีแถวของเจ้าของร้าน `role = super_admin` และ `supabase_user_id` ไม่ว่าง
+  - ดูที่ **Table Editor → schema `public` → `users`** ไม่ใช่แท็บ **Authentication → Users**
+  - หรือรันใน **SQL Editor**: `select email, role, status, supabase_user_id from public.users;`
+
+**ทำไมไม่เห็นในแท็บ Authentication:** แท็บนั้นแสดง `auth.users` ซึ่งเป็นบัญชีล็อกอินของ Supabase (Google identity) ส่วนบทบาท `staff` / `super_admin` อยู่ใน `public.users` คนละตาราง ผูกกันด้วยอีเมลและ `supabase_user_id`
 
 **สำหรับ production** ใช้ไฟล์ env ของ hosted แทน:
 

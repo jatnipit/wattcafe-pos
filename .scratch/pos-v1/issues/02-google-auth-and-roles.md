@@ -47,3 +47,9 @@
 - Supabase CLI แทนค่า `env()` จาก `.env` ที่ root เท่านั้น ไม่ได้อ่าน `.env.local` — ถ้าไม่พบตัวแปร CLI จะส่งข้อความ `env(GOOGLE_CLIENT_ID)` ไปให้ GoTrue ตรง ๆ แล้ว Google จะตอบ `invalid_client`
 - อัปเดต `.env.example` และ `docs/setup-checklist.md` (หัวข้อ 5.1 + กับดัก 9-10) ให้สร้าง `.env` ที่ root สำหรับสองค่านี้
 
+**2026-12-03 — แก้ `Date.now()` ตอน prerender `/admin`**
+
+- Supabase auth client อ่าน `Date.now()` เพื่อตรวจอายุ token ระหว่าง prerender จึงขึ้น `blocking-prerender-current-time`
+- เพิ่ม `await connection()` ที่ต้น `AdminContent` (แบบเดียวกับ board ที่ `/`) เพื่อ defer ทั้งก้อนไป request time
+- `npm run build` ผ่าน; `/admin` ยังเป็น Partial Prerender (static shell + dynamic content)
+
