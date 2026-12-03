@@ -335,7 +335,14 @@ wall time         = 43 ms
 asset requests    = 10
 ```
 
-> ตัวเลข 28 ms สูงกว่าเพดาน Workers Free (10 ms CPU ต่อ request) แต่ตัวเลขนี้เป็นผลรวมของ trace ทั้งหน้า (มี 10 asset requests) ยังไม่ใช่ค่าเฉลี่ยต่อ invocation ให้ดูกราฟ CPU time ต่อ request ใน Metrics ประกอบ ถ้าค่าเฉลี่ยยังเกิน 10 ms สม่ำเสมอ ทางเลือกคือ Workers Paid 5 USD/เดือน (CPU 30 วินาที/request) หรือลดงานใน request แรก (เช่น ลดการ query ตอน render)
+> ตัวเลข 28 ms สูงกว่าเพดาน Workers Free (10 ms CPU ต่อ request) แต่ตัวเลขนี้เป็น CPU time ของ invocation นั้น (ไม่ใช่ผลรวมของ 10 asset requests) กราฟ percentile ยืนยันค่ากลาง P50 23.64 ms, P90 157 ms, P99 232 ms โดย P99 ตรงกับช่วง deploy จึงน่าจะเป็น cold start
+
+**ตรวจว่าถูกตัดเพราะ CPU หรือยัง:** Workers & Pages → `wattcafe-pos` → **Metrics → Errors → Invocation Statuses** ตั้งช่วง 24 ชั่วโมง/7 วัน แล้วดู **Exceeded CPU Time Limits**
+
+- ไม่มี = อยู่ Free ต่อได้ แต่ต้องเฝ้าดู
+- มีแม้ครั้งเดียว หรือค่าเฉลี่ยต่อ request เกิน 10 ms สม่ำเสมอ = ควรย้าย **Workers Paid 5 USD/เดือน**
+
+> สถานะล่าสุด 2026-12-03: plan = Free, ไม่มี `Exceeded CPU Time Limits` จึงเลือกอยู่ Free ต่อและจะวัดซ้ำหลัง ticket 04 และ 07 เพราะเพิ่มงาน parse/render
 
 ```
 APP_BASE_URL = https://wattcafe-pos.jatnipit-k.workers.dev

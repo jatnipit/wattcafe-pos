@@ -91,9 +91,13 @@ Supabase hosted:
 | wall time | 43 ms |
 | asset requests | 10 |
 
-ตีความ: 28 ms เป็นผลรวมของ trace ทั้งหน้า (10 asset requests) ไม่ใช่ค่าเฉลี่ยต่อ invocation และยังไม่ได้แยกว่าเป็น CPU ของ Worker หรือเวลารอ I/O (Supabase/network) ตามปกติ Workers Free จำกัด CPU 10 ms ต่อ request แต่ I/O wait ไม่นับเป็น CPU
+ตีความ: 28 ms คือ **CPU time ต่อ invocation** ไม่ใช่ผลรวมของ 10 asset requests กราฟ CPU Time ยืนยันค่ากลางที่ P50 23.64 ms, P90 157 ms, P99 232 ms โดย P99 ตรงกับช่วง deploy จึงน่าจะเป็น cold start
 
-ทางเลือกถ้าค่าเฉลี่ยต่อ request เกิน 10 ms จริง:
+สถานะจริง ณ 2026-12-03: plan = **Free** และ **ไม่มี** `Exceeded CPU Time Limits` / Error 1102 ใน Metrics → Errors → Invocation Statuses
+
+การตัดสิน: **อยู่ Free ต่อ** เพราะ traffic ร้านเดียวต่ำและยังไม่มี error; เฝ้าดูทุกสัปดาห์และอัปเกรดเป็น **Workers Paid 5 USD/เดือน** ทันทีถ้าเห็น 1102 หรือค่าเฉลี่ยต่อ request เกิน 10 ms อย่างสม่ำเสมอ; วัดซ้ำหลัง ticket 04 และ 07 เพราะสอง ticket นี้เพิ่มงาน parse/render
+
+ทางเลือกถ้าต้องอัปเกรดหรือลด CPU:
 
 1. **Workers Paid 5 USD/เดือน** — CPU 30 วินาทีต่อ request, เพดานสูงขึ้นมาก คุ้มถ้าร้านใช้งานทุกวัน
 2. ลดงานใน request แรก เช่น ลดจำนวน query ตอน render หน้าแรก, ทำหน้า `/login` เป็น static ให้มากขึ้น
