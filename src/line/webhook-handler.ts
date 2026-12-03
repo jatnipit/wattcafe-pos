@@ -1,10 +1,14 @@
 import { parseWebhookPayload } from "@/src/line/events";
-import type { IntakeDeps, IntakeOutcome } from "@/src/messages/intake";
+import type { MatchDictionary } from "@/src/matching/types";
+import type { IntakeDeps, IntakeOutcome, MessageStore } from "@/src/messages/intake";
 import { intakeEvent } from "@/src/messages/intake";
 import { verifySignature } from "@/src/line/signature";
 
-export type WebhookHandlerDeps = IntakeDeps & {
+export type WebhookHandlerDeps = {
   channelSecret: string;
+  store: MessageStore;
+  /** เรียกครั้งเดียวต่อ webhook หลังตรวจลายเซ็นแล้ว */
+  loadDictionary: () => Promise<MatchDictionary>;
 };
 
 export type WebhookSummary = {
@@ -55,11 +59,15 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
     };
 
     try {
-      for (const event of payload.events) {
-        const outcome: IntakeOutcome = await intakeEvent(event, {
-          store: deps.store,
-        });
-        summary[outcome] += 1;
+      // คำขอตรวจสอบ webhook ของ LINE ไม่มี event จึงไม่ต้องอ่านพจนานุกรม
+      if (payload.events.length > 0) {
+        const dictionary = await deps.loadDictionary();
+        const intakeDeps: IntakeDeps = { store: deps.store, dictionary };
+
+        for (const event of payload.events) {
+          const outcome: IntakeOutcome = await intakeEvent(event, intakeDeps);
+          summary[outcome] += 1;
+        }
       }
     } catch (error) {
       console.error("line webhook failed", error);

@@ -2,6 +2,7 @@ import { createServiceClient } from "@/src/db/supabase";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { requireEnv } from "@/src/env";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
+import { loadMatchDictionary } from "@/src/matching/dictionary";
 
 /**
  * POST /api/line/webhook
@@ -14,9 +15,11 @@ import { createWebhookHandler } from "@/src/line/webhook-handler";
  */
 export async function POST(request: Request): Promise<Response> {
   try {
+    const client = createServiceClient();
     const handler = createWebhookHandler({
       channelSecret: requireEnv("LINE_CHANNEL_SECRET"),
-      store: createSupabaseMessageStore(createServiceClient()),
+      store: createSupabaseMessageStore(client),
+      loadDictionary: () => loadMatchDictionary(client),
     });
 
     return await handler(request);

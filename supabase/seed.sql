@@ -12,6 +12,60 @@ on conflict (webhook_event_id) do nothing;
 insert into public.messages (webhook_event_id, sender_line_user_id, body, sent_at)
 values
   ('demo-event-0001', 'Udemo00000000000000000000000001', 'โกโก้ปั่น 2 แก้วครับ', now() - interval '18 minutes'),
-  ('demo-event-0002', 'Udemo00000000000000000000000001', 'ชาไทยเย็น หวานน้อย 1 แก้ว', now() - interval '11 minutes'),
+  ('demo-event-0002', 'Udemo00000000000000000000000001', 'ชาไทยเย็น 1 แก้ว', now() - interval '18 minutes' + interval '5 seconds'),
   ('demo-event-0003', 'Udemo00000000000000000000000001', 'ส่งบ้านเลขที่ 42 หมู่ 5 นะคะ', now() - interval '4 minutes')
 on conflict (webhook_event_id) do nothing;
+
+-- ต่อข้อความตัวอย่างเข้า draft ผ่านฟังก์ชันเดียวกับ webhook
+-- สองข้อความแรกห่างกัน 5 วินาทีจึงอยู่ใบเดียวกัน ข้อความที่สามแยกใบใหม่
+select public.attach_message_to_draft(
+  m.id,
+  m.sender_line_user_id,
+  m.sent_at,
+  case m.webhook_event_id
+    when 'demo-event-0001' then (
+      select jsonb_build_array(
+        jsonb_build_object(
+          'menu_id', menu.id,
+          'name', menu.name || option_value.name,
+          'quantity', 2,
+          'unit_price', menu.base_price + option_value.additional_price,
+          'options', jsonb_build_array(
+            jsonb_build_object(
+              'option_value_id', option_value.id,
+              'name', option_value.name,
+              'additional_price', option_value.additional_price
+            )
+          )
+        )
+      )
+      from public.menus menu
+      join public.option_values option_value on option_value.name = 'ปั่น'
+      where menu.name = 'โกโก้'
+    )
+    when 'demo-event-0002' then (
+      select jsonb_build_array(
+        jsonb_build_object(
+          'menu_id', menu.id,
+          'name', menu.name || option_value.name,
+          'quantity', 1,
+          'unit_price', menu.base_price + option_value.additional_price,
+          'options', jsonb_build_array(
+            jsonb_build_object(
+              'option_value_id', option_value.id,
+              'name', option_value.name,
+              'additional_price', option_value.additional_price
+            )
+          )
+        )
+      )
+      from public.menus menu
+      join public.option_values option_value on option_value.name = 'เย็น'
+      where menu.name = 'ชาไทย'
+    )
+    else '[]'::jsonb
+  end
+)
+from public.messages m
+where m.webhook_event_id like 'demo-event-%'
+order by m.sent_at;

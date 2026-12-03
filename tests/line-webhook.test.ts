@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
+import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { listRecentMessages } from "@/src/messages/queries";
 
 import { createTestSql, resetData } from "./support/db";
@@ -25,6 +26,7 @@ function webhook() {
   return createWebhookHandler({
     channelSecret: CHANNEL_SECRET,
     store: createSupabaseMessageStore(client),
+    loadDictionary: () => loadMatchDictionary(client),
   });
 }
 

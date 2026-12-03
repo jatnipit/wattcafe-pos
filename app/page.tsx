@@ -4,7 +4,7 @@ import { connection } from "next/server";
 
 import { requireViewer } from "@/src/auth/guards";
 import { createServiceClient } from "@/src/db/supabase";
-import { listRecentMessages, type BoardMessage } from "@/src/messages/queries";
+import { listRecentOrders, type BoardOrder } from "@/src/orders/queries";
 
 const timestampFormat = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
@@ -12,7 +12,29 @@ const timestampFormat = new Intl.DateTimeFormat("th-TH", {
   month: "short",
   hour: "2-digit",
   minute: "2-digit",
+  second: "2-digit",
 });
+
+const moneyFormat = new Intl.NumberFormat("th-TH", {
+  style: "currency",
+  currency: "THB",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+const statusLabels: Record<string, string> = {
+  draft: "ร่าง",
+  received: "รับแล้ว",
+  preparing: "กำลังทำ",
+  delivering: "กำลังส่ง",
+  delivered: "ส่งแล้ว",
+  cancelled: "ยกเลิก",
+};
+
+/** เงินในฐานข้อมูลเป็นสตางค์ แสดงผลเป็นบาท */
+function formatMoney(satang: number): string {
+  return moneyFormat.format(satang / 100);
+}
 
 /** LINE id ยาวและอ่านไม่มีความหมาย จึงแสดงแค่ท้ายเพื่อแยกผู้ส่งออกจากกัน */
 function shortSenderId(value: string): string {
@@ -21,7 +43,7 @@ function shortSenderId(value: string): string {
 
 export default function Page() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 py-10">
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
       <Suspense
         fallback={<p className="text-sm text-zinc-500">กำลังโหลด...</p>}
       >
@@ -38,15 +60,15 @@ async function Board() {
 
   const viewer = await requireViewer();
 
-  let messages: BoardMessage[];
+  let orders: BoardOrder[];
 
   try {
-    messages = await listRecentMessages(createServiceClient());
+    orders = await listRecentOrders(createServiceClient());
   } catch (error) {
     console.error("board load failed", error);
     return (
       <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        อ่านข้อความไม่ได้ ตรวจว่าฐานข้อมูลทำงานอยู่และค่าใน .env.local ถูกต้อง
+        อ่านออเดอร์ไม่ได้ ตรวจว่าฐานข้อมูลทำงานอยู่และค่าใน .env.local ถูกต้อง
       </p>
     );
   }
@@ -56,7 +78,7 @@ async function Board() {
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-            กระดานข้อความ
+            กระดานออเดอร์
           </h1>
           <nav className="flex items-center gap-3 text-sm">
             {viewer.role === "super_admin" ? (
@@ -80,38 +102,107 @@ async function Board() {
         </p>
       </header>
 
-      {messages.length === 0 ? (
+      {orders.length === 0 ? (
         <p className="rounded-lg border border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800">
           ยังไม่มีข้อความส่งเข้ามา
         </p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {messages.map((message) => (
-            <li
-              key={message.id}
-              className="rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <span
-                  className="truncate font-mono text-xs text-zinc-500"
-                  title={message.senderLineUserId}
-                >
-                  ผู้ส่ง {shortSenderId(message.senderLineUserId)}
-                </span>
-                <time
-                  dateTime={message.receivedAt}
-                  className="shrink-0 text-xs text-zinc-500"
-                >
-                  {timestampFormat.format(new Date(message.receivedAt))}
-                </time>
-              </div>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">
-                {message.body}
-              </p>
-            </li>
+        <ul className="flex flex-col gap-4">
+          {orders.map((order) => (
+            <OrderCard key={order.id} order={order} />
           ))}
         </ul>
       )}
     </>
+  );
+}
+
+function OrderCard({ order }: { order: BoardOrder }) {
+  const sentAt = order.lastMessageAt ?? order.createdAt;
+
+  return (
+    <li className="rounded-xl border border-zinc-200 bg-white px-4 py-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs text-zinc-500">
+            {order.orderNumber}
+          </span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+            {statusLabels[order.status] ?? order.status}
+          </span>
+        </div>
+        <time
+          dateTime={sentAt}
+          className="text-xs text-zinc-500"
+        >
+          {timestampFormat.format(new Date(sentAt))}
+        </time>
+      </div>
+
+      {order.senderLineUserId ? (
+        <p
+          className="mt-1 truncate font-mono text-[11px] text-zinc-400"
+          title={order.senderLineUserId}
+        >
+          ผู้ส่ง {shortSenderId(order.senderLineUserId)}
+        </p>
+      ) : null}
+
+      <ul className="mt-3 flex flex-col gap-2">
+        {order.messages.map((message) => (
+          <li
+            key={message.id}
+            className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900"
+          >
+            <p className="whitespace-pre-wrap text-sm text-zinc-800 dark:text-zinc-200">
+              {message.body}
+            </p>
+            <time
+              dateTime={message.sentAt}
+              className="mt-1 block text-[11px] text-zinc-400"
+            >
+              ส่งเมื่อ {timestampFormat.format(new Date(message.sentAt))}
+            </time>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+        {order.items.length === 0 ? (
+          <p className="text-sm text-zinc-500">
+            ยังไม่มีรายการที่จับได้ · ยอด {formatMoney(order.total)}
+          </p>
+        ) : (
+          <>
+            <ul className="flex flex-col gap-2">
+              {order.items.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-baseline justify-between gap-3 text-sm"
+                >
+                  <span className="text-zinc-800 dark:text-zinc-200">
+                    {item.name}
+                    <span className="ml-2 text-xs text-zinc-500">
+                      {item.quantity} × {formatMoney(item.unitPrice)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-medium text-zinc-900 dark:text-zinc-100">
+                    {formatMoney(item.lineTotal)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 flex items-baseline justify-between border-t border-dashed border-zinc-200 pt-2 dark:border-zinc-800">
+              <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                รวม
+              </span>
+              <span className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                {formatMoney(order.total)}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </li>
   );
 }
