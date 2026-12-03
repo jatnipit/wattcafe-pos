@@ -7,11 +7,11 @@
 **Status:** in-progress
 
 - [x] deploy แล้วได้ URL HTTPS คงที่และหน้าแรกโหลดได้ — `https://wattcafe-pos.jatnipit-k.workers.dev` (หน้าแรก 307 ไป `/login`, `/login` 200)
-- [ ] ตั้ง webhook URL ใน LINE console ของ OA ที่ใช้ทดสอบ เปิด Use webhook แล้วกด Verify สำเร็จ
-- [ ] ส่งข้อความจากบัญชี LINE ของร้านเข้า OA → ข้อความขึ้นกระดานภายใน 5 วินาที
+- [x] ตั้ง webhook URL ใน LINE console ของ OA ที่ใช้ทดสอบ เปิด Use webhook แล้วกด Verify สำเร็จ
+- [ ] ส่งข้อความจากบัญชี LINE ของร้านเข้า OA → ข้อความขึ้นกระดานภายใน 5 วินาที (ยังไม่มีข้อความใน hosted DB)
 - [ ] ส่งข้อความติดกัน 2 ข้อความภายใน 10 วินาที → เห็นเป็นใบร่างเดียว (รอฟีเจอร์ ticket 04)
-- [ ] บันทึก CPU time ต่อ request และจำนวน request/วัน จาก dashboard ของผู้ให้บริการ
-- [ ] ถ้า CPU เกิน 10 ms ต่อ request ให้บันทึกผลและทางเลือก (Workers Paid) ไว้ใน ticket นี้
+- [x] บันทึก CPU time ต่อ request และจำนวน request/วัน จาก dashboard ของผู้ให้บริการ — CPU 28 ms, request duration 42 ms, wall time 43 ms, asset requests 10 (trace เดียว)
+- [x] ถ้า CPU เกิน 10 ms ต่อ request ให้บันทึกผลและทางเลือก (Workers Paid) ไว้ใน ticket นี้
 - [x] หน้าเว็บเข้าได้เฉพาะผู้ที่ล็อกอินแล้ว — `/` และ `/admin` ตอบ 307 ไป `/login`, `/api/admin/users` ตอบ 401
 - [x] ตรวจ bundle แล้วไม่มี secret ฝั่ง client และไม่มี channel access token ฝังอยู่ใน Worker
 
@@ -66,3 +66,37 @@ Supabase hosted:
 - ส่งข้อความจริง, วัด CPU/request จาก dashboard แล้วบันทึกใน comment ถัดไป
 
 ขณะที่ยังไม่มี secrets: `/api/line/webhook` ตอบ 500 `{"error":"not configured"}` ซึ่งคาดไว้ (route สร้าง handler ไม่ได้เพราะไม่มี `LINE_CHANNEL_SECRET`)
+
+**2026-12-03 — ใส่ secrets และตั้งค่าบริการแล้ว**
+
+- Worker secrets ครบ: `SUPABASE_SERVICE_ROLE_KEY`, `LINE_CHANNEL_SECRET`
+- Supabase Site URL + Redirect URLs ตั้งเป็น Worker URL แล้ว
+- Google: ไม่ได้ใส่ Authorized JavaScript origins เพราะระบบทำ OAuth ฝั่งเซิร์ฟเวอร์ผ่าน Supabase; redirect URI ของ Google ยังเป็น `https://gxarsynatxknxdrjsucb.supabase.co/auth/v1/callback`
+- LINE: ตั้ง webhook `<URL>/api/line/webhook`, กด Verify ผ่าน, เปิด Use webhook + Webhook redelivery
+
+ผลตรวจหลังใส่ secrets:
+
+- `POST /api/line/webhook` ด้วย body `{}` → 400 `{"error":"invalid signature"}` (ไม่ใช่ 500 แล้ว)
+- ส่ง event `follow` ที่เซ็น signature ถูกต้องด้วย `LINE_CHANNEL_SECRET` → 200 `{"received":1,"recorded":0,"duplicate":0,"ignored":1}` (ไม่เขียนฐานข้อมูล)
+- ตรวจ hosted DB: `messages` ยังมี 0 แถว จึงยังไม่ได้ยืนยันข้อความจริงขึ้นกระดาน
+
+**2026-12-03 — ตัวเลข CPU/request จาก dashboard**
+
+วัดจากการโหลดหน้าหนึ่งครั้ง (trace เดียว):
+
+| ค่า | ผล |
+|---|---|
+| CPU time | 28 ms |
+| request duration | 42 ms |
+| wall time | 43 ms |
+| asset requests | 10 |
+
+ตีความ: 28 ms เป็นผลรวมของ trace ทั้งหน้า (10 asset requests) ไม่ใช่ค่าเฉลี่ยต่อ invocation และยังไม่ได้แยกว่าเป็น CPU ของ Worker หรือเวลารอ I/O (Supabase/network) ตามปกติ Workers Free จำกัด CPU 10 ms ต่อ request แต่ I/O wait ไม่นับเป็น CPU
+
+ทางเลือกถ้าค่าเฉลี่ยต่อ request เกิน 10 ms จริง:
+
+1. **Workers Paid 5 USD/เดือน** — CPU 30 วินาทีต่อ request, เพดานสูงขึ้นมาก คุ้มถ้าร้านใช้งานทุกวัน
+2. ลดงานใน request แรก เช่น ลดจำนวน query ตอน render หน้าแรก, ทำหน้า `/login` เป็น static ให้มากขึ้น
+3. ย้ายงานที่ไม่ต้องตอบทันที (สรุปยอด, ล้างข้อมูลรายวัน) ไปทำเป็น scheduled/queue ภายหลัง
+
+ยังต้องวัดซ้ำหลังมีข้อความจริงเข้ามาและระหว่างใช้งานปกติ ก่อนสรุปว่าเกิน 10 ms สม่ำเสมอ

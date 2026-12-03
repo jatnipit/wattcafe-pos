@@ -293,8 +293,8 @@ npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put LINE_CHANNEL_SECRET
 ```
 
-- [ ] ใส่ `SUPABASE_SERVICE_ROLE_KEY` แล้ว
-- [ ] ใส่ `LINE_CHANNEL_SECRET` แล้ว
+- [x] ใส่ `SUPABASE_SERVICE_ROLE_KEY` แล้ว
+- [x] ใส่ `LINE_CHANNEL_SECRET` แล้ว
 
 ตรวจว่าครบ (จะเห็นเฉพาะชื่อ ไม่เห็นค่า):
 
@@ -302,27 +302,40 @@ npx wrangler secret put LINE_CHANNEL_SECRET
 npx wrangler secret list
 ```
 
-- [ ] เปิด `https://wattcafe-pos.jatnipit-k.workers.dev/api/admin/users` ในเบราว์เซอร์ ต้องได้ `401 {"error":{"code":"unauthenticated",...}}` (ไม่ใช่ `500 not configured`)
-- [ ] ทดสอบ webhook ด้วย `curl` หรือให้ LINE Verify ก็ได้ ต้องไม่ขึ้น `500 not configured`
+- [x] เปิด `https://wattcafe-pos.jatnipit-k.workers.dev/api/admin/users` ในเบราว์เซอร์ ต้องได้ `401 {"error":{"code":"unauthenticated",...}}` (ไม่ใช่ `500 not configured`)
+- [x] ทดสอบ webhook ด้วย `curl` หรือให้ LINE Verify ก็ได้ ต้องไม่ขึ้น `500 not configured`
 
 ### 8.2 ผูก URL กลับเข้าบริการอื่น (ทำด้วยมือ)
 
-- [ ] **Supabase → Authentication → URL Configuration → Site URL**: ใส่ `https://wattcafe-pos.jatnipit-k.workers.dev`
-- [ ] **Supabase → Redirect URLs**: เพิ่ม `https://wattcafe-pos.jatnipit-k.workers.dev/**` (หรืออย่างน้อย `/auth/callback`)
-- [ ] **Google Cloud → Credentials → OAuth client → Authorized JavaScript origins**: เพิ่ม `https://wattcafe-pos.jatnipit-k.workers.dev`
-  - ไม่ต้องเพิ่ม redirect URI ของ Worker ที่ Google เพราะ Google redirect กลับมาที่ Supabase (`https://<ref>.supabase.co/auth/v1/callback`) แล้ว Supabase ค่อยพากลับ `workers.dev`
-  - ถ้าใส่ `<worker>/auth/v1/callback` ที่ Google จะผิดและได้ `redirect_uri_mismatch`
-- [ ] **LINE Developers Console → channel → Messaging API → Webhook settings**
-  - [ ] ใส่ Webhook URL: `https://wattcafe-pos.jatnipit-k.workers.dev/api/line/webhook`
-  - [ ] กด **Verify** ต้องขึ้น Success
-  - [ ] เปิด **Use webhook**
-  - [ ] เปิด **Webhook redelivery** (LINE ปิดไว้โดยปริยาย การเปิดช่วยกู้ event ที่หลุด)
+- [x] **Supabase → Authentication → URL Configuration → Site URL**: ใส่ `https://wattcafe-pos.jatnipit-k.workers.dev`
+- [x] **Supabase → Redirect URLs**: เพิ่ม `https://wattcafe-pos.jatnipit-k.workers.dev/**` (หรืออย่างน้อย `/auth/callback`)
+- [x] **Google Cloud → Authorized JavaScript origins**: ไม่บังคับสำหรับแอปนี้ — ข้ามได้
+  - ใช้เฉพาะแอปที่เรียก Google Identity Services จากเบราว์เซอร์เอง ระบบนี้ทำ OAuth ฝั่งเซิร์ฟเวอร์ผ่าน Supabase จึงไม่ต้องใส่ Worker URL
+  - ถ้าจะใส่เผื่อ: https://console.cloud.google.com/auth/clients → คลิก client ชนิด **Web application** → **Authorized JavaScript origins** → `https://wattcafe-pos.jatnipit-k.workers.dev` (ไม่มี `/` ปิดท้าย)
+  - **Authorized redirect URIs** ต้องมี `https://<ref>.supabase.co/auth/v1/callback` ซึ่งเป็นของ Supabase ไม่ใช่ของ Worker
+  - ห้ามใส่ `<worker>/auth/v1/callback` ที่ Google จะได้ `redirect_uri_mismatch`
+- [x] **LINE Developers Console → channel → Messaging API → Webhook settings**
+  - [x] ใส่ Webhook URL: `https://wattcafe-pos.jatnipit-k.workers.dev/api/line/webhook`
+  - [x] กด **Verify** ต้องขึ้น Success
+  - [x] เปิด **Use webhook**
+  - [x] เปิด **Webhook redelivery** (LINE ปิดไว้โดยปริยาย การเปิดช่วยกู้ event ที่หลุด)
 
 ### 8.3 บันทึกตัวเลข CPU และ request
 
-- [ ] **Cloudflare dashboard → Workers & Pages → wattcafe-pos → Metrics** ดู CPU time ต่อ request และจำนวน request
-- [ ] บันทึกผลลง ticket 03 (`.scratch/pos-v1/issues/03-deploy-to-cloudflare-workers.md`)
-- [ ] ถ้า CPU เกิน 10 ms ต่อ request ให้จดทางเลือก (Workers Paid) ไว้ใน ticket
+- [x] **Cloudflare dashboard → Workers & Pages → wattcafe-pos → Metrics** ดู CPU time ต่อ request และจำนวน request
+- [x] บันทึกผลลง ticket 03 (`.scratch/pos-v1/issues/03-deploy-to-cloudflare-workers.md`)
+- [x] ถ้า CPU เกิน 10 ms ต่อ request ให้จดทางเลือก (Workers Paid) ไว้ใน ticket
+
+ผลวัดครั้งแรก (จาก trace ของการโหลดหน้าหนึ่งครั้ง):
+
+```
+CPU time          = 28 ms
+request duration  = 42 ms
+wall time         = 43 ms
+asset requests    = 10
+```
+
+> ตัวเลข 28 ms สูงกว่าเพดาน Workers Free (10 ms CPU ต่อ request) แต่ตัวเลขนี้เป็นผลรวมของ trace ทั้งหน้า (มี 10 asset requests) ยังไม่ใช่ค่าเฉลี่ยต่อ invocation ให้ดูกราฟ CPU time ต่อ request ใน Metrics ประกอบ ถ้าค่าเฉลี่ยยังเกิน 10 ms สม่ำเสมอ ทางเลือกคือ Workers Paid 5 USD/เดือน (CPU 30 วินาที/request) หรือลดงานใน request แรก (เช่น ลดการ query ตอน render)
 
 ```
 APP_BASE_URL = https://wattcafe-pos.jatnipit-k.workers.dev
