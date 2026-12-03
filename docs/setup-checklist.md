@@ -350,11 +350,11 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 
 สรุปสิ่งที่ต้องมีใน `wattcafe-ops`:
 
-| ชนิด | ชื่อ |
-|---|---|
-| Secret | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
-| Secret (ไม่บังคับ) | `NOTIFY_WEBHOOK_URL` — Discord/Slack webhook แจ้งเมื่อ backup ล้มเหลว |
-| Variable | `SUPABASE_PROJECT_REF`, `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_AGE_RECIPIENT` |
+| ชนิด               | ชื่อ                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| Secret             | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Secret (ไม่บังคับ) | `NOTIFY_WEBHOOK_URL` — Discord/Slack webhook แจ้งเมื่อ backup ล้มเหลว                       |
+| Variable           | `SUPABASE_PROJECT_REF`, `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_AGE_RECIPIENT`                  |
 
 **ทำไมต้องมี:** Supabase Free **ไม่มี backup อัตโนมัติเลย** ถ้าไม่ทำ dump รายวัน ข้อมูลออเดอร์หายถาวรเมื่อเกิดปัญหา
 
@@ -377,36 +377,36 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 
 ## ค่าทั้งหมดที่ต้องได้ (สรุปในที่เดียว)
 
-| ชื่อค่า                         | มาจาก                         | เก็บที่                          | ลับ |
-| ------------------------------- | ----------------------------- | -------------------------------- | --- |
-| `SUPABASE_PROJECT_REF`          | URL ของโปรเจกต์               | `.env.hosted` + ops variable     | ไม่ |
-| `SUPABASE_DB_PASSWORD`          | ตอนสร้างโปรเจกต์ (ครั้งเดียว) | `.env.hosted` + ops secret       | ใช่ |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys           | `.env.hosted`                    | ไม่ |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys           | `.env.hosted` + client bundle    | ไม่ |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` + Worker secret    | ใช่ |
-| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ไม่ |
-| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ใช่ |
-| `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน              | `.env.hosted`                    | ไม่ |
-| `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted` + Worker secret    | ใช่ |
-| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab        | `.env.hosted`                    | ใช่ |
-| `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard          | `.env.hosted`                    | ไม่ |
-| `APP_BASE_URL`                  | หลัง deploy                   | `.env.hosted`                    | ไม่ |
-| `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens       | ops secret เท่านั้น              | ใช่ |
-| `R2_ACCESS_KEY_ID`              | Cloudflare R2 API token       | ops secret เท่านั้น              | ใช่ |
-| `R2_SECRET_ACCESS_KEY`          | Cloudflare R2 API token       | ops secret เท่านั้น              | ใช่ |
-| `R2_ENDPOINT`                   | Cloudflare R2 Overview        | ops variable                     | ไม่ |
-| `R2_BUCKET`                     | ตั้งเองตอนสร้าง bucket        | ops variable                     | ไม่ |
-| `BACKUP_AGE_RECIPIENT`          | `age-keygen` (ข้อ 5.2 ของคู่มือ ops) | ops variable              | ไม่ |
+| ชื่อค่า                         | มาจาก                                | เก็บที่                       | ลับ |
+| ------------------------------- | ------------------------------------ | ----------------------------- | --- |
+| `SUPABASE_PROJECT_REF`          | URL ของโปรเจกต์                      | `.env.hosted` + ops variable  | ไม่ |
+| `SUPABASE_DB_PASSWORD`          | ตอนสร้างโปรเจกต์ (ครั้งเดียว)        | `.env.hosted` + ops secret    | ใช่ |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys                  | `.env.hosted`                 | ไม่ |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys                  | `.env.hosted` + client bundle | ไม่ |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys                  | `.env.hosted` + Worker secret | ใช่ |
+| `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials           | `.env` (root) + `.env.hosted` | ไม่ |
+| `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials           | `.env` (root) + `.env.hosted` | ใช่ |
+| `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน                     | `.env.hosted`                 | ไม่ |
+| `LINE_CHANNEL_SECRET`           | LINE Basic settings                  | `.env.hosted` + Worker secret | ใช่ |
+| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab               | `.env.hosted`                 | ใช่ |
+| `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard                 | `.env.hosted`                 | ไม่ |
+| `APP_BASE_URL`                  | หลัง deploy                          | `.env.hosted`                 | ไม่ |
+| `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens              | ops secret เท่านั้น           | ใช่ |
+| `R2_ACCESS_KEY_ID`              | Cloudflare R2 API token              | ops secret เท่านั้น           | ใช่ |
+| `R2_SECRET_ACCESS_KEY`          | Cloudflare R2 API token              | ops secret เท่านั้น           | ใช่ |
+| `R2_ENDPOINT`                   | Cloudflare R2 Overview               | ops variable                  | ไม่ |
+| `R2_BUCKET`                     | ตั้งเองตอนสร้าง bucket               | ops variable                  | ไม่ |
+| `BACKUP_AGE_RECIPIENT`          | `age-keygen` (ข้อ 5.2 ของคู่มือ ops) | ops variable                  | ไม่ |
 
 > `ops` ในตารางนี้หมายถึง private repo `wattcafe-ops` ตามข้อ 9 — ค่าเหล่านี้**ไม่**อยู่ใน `.env` ของ repo แอป
 
 ## `.env` สามไฟล์ที่ต้องแยกกัน
 
-| ไฟล์          | ใช้เมื่อ                        | ค่า                                             | ใครเขียน    |
-| ------------- | ------------------------------- | ----------------------------------------------- | ----------- |
-| `.env`        | Supabase CLI แทนค่า `env()` ใน `config.toml` ตอน `supabase start` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | คุณเขียนเอง |
-| `.env.local`  | `npm run dev` และเทสต์บนเครื่อง | ชี้ไป Supabase local (`http://127.0.0.1:54321`) | คุณเขียนเอง |
-| `.env.hosted` | อ้างอิงค่าจริงของ production    | ชี้ไปโปรเจกต์ Supabase บนคลาวด์                 | คุณเขียนเอง |
+| ไฟล์          | ใช้เมื่อ                                                          | ค่า                                             | ใครเขียน    |
+| ------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ----------- |
+| `.env`        | Supabase CLI แทนค่า `env()` ใน `config.toml` ตอน `supabase start` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`      | คุณเขียนเอง |
+| `.env.local`  | `npm run dev` และเทสต์บนเครื่อง                                   | ชี้ไป Supabase local (`http://127.0.0.1:54321`) | คุณเขียนเอง |
+| `.env.hosted` | อ้างอิงค่าจริงของ production                                      | ชี้ไปโปรเจกต์ Supabase บนคลาวด์                 | คุณเขียนเอง |
 
 > แยกไฟล์เพราะถ้า `npm run dev` ชี้ไป production โดยไม่ตั้งใจ การทดสอบจะเขียนข้อมูลลงฐานข้อมูลจริง
 >
@@ -457,3 +457,4 @@ agent ถูกห้ามอ่านและเขียนไฟล์ `.en
 8. **`.env` หรือ `.env.local` ที่มี BOM ทำให้ Supabase CLI อ่าน config ไม่ได้** — ถ้าเจอ `failed to parse environment file ... unexpected character` ให้บันทึกไฟล์เป็น UTF-8 **without BOM** (Windows PowerShell 5.1 `Set-Content -Encoding utf8` เติม BOM ให้)
 9. **`Unsupported provider: provider is not enabled` ตอนล็อกอิน local** — `supabase/config.toml` ยังไม่เปิด `[auth.external.google]` หรือแก้แล้วแต่ยังไม่ได้ `npx supabase stop` แล้ว `npx supabase start` (ข้อ 5.1)
 10. **Google local ขึ้น `invalid_client` หรือ `redirect_uri_mismatch`** — `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` ใน `.env` (root) ว่างหรือสลับกัน หรือ redirect URI ใน Google Cloud ไม่ตรงกับ `http://127.0.0.1:54321/auth/v1/callback` เป๊ะ ๆ
+11. **`next dev` ฟ้อง React version ไม่ตรง หรือ `Cannot find module '@tailwindcss/postcss'` หลังติดตั้ง vinext** — เซิร์ฟเวอร์ dev ที่เปิดค้างไว้ก่อน `npm install` ยังจำ module graph เก่า (React 19.3.0 และยังไม่เห็น plugin ที่เพิ่งติดตั้ง) ให้หยุด process `next dev` ให้หมด ลบโฟลเดอร์ `.next` แล้วรัน `npm run dev` ใหม่ ตรวจว่า `node -e "console.log(require('react/package.json').version, require('react-dom/package.json').version)"` ได้เลขเดียวกัน
