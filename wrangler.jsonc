@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wattcafe-pos",
+  "compatibility_date": "2026-12-03",
+  // ต้องมีเพื่อให้ process.env อ่าน vars/secrets ของ Worker ได้
+  // (ซอร์สโค้ดอ่าน LINE_CHANNEL_SECRET และ SUPABASE_SERVICE_ROLE_KEY ทาง process.env)
+  "compatibility_flags": ["nodejs_compat"],
+  // เก็บ CPU time ต่อ request ไว้ดูใน dashboard ตาม acceptance ของ ticket 03
+  "observability": {
+    "enabled": true
+  },
+  "main": "vinext/server/fetch-handler",
+  // KV สำหรับ vinext data cache (หน้า static ที่ prerender ได้)
+  "kv_namespaces": [
+    {
+      "binding": "VINEXT_KV_CACHE",
+      "id": "88d083e889944e98bacc77edb42ca3c0"
+    }
+  ],
+  "assets": {
+    "directory": "dist/client",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/*",
+      "!/_next/static/*",
+      "!/*/_next/static/*"
+    ]
+  }
+}

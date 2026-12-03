@@ -116,7 +116,7 @@ GOOGLE_CLIENT_ID      =
 GOOGLE_CLIENT_SECRET  =
 ```
 
-> URL ของ Cloudflare Workers จะมาเพิ่มใน origins/redirect ตอนข้อ 8 หลังจาก deploy เสร็จ
+> URL ของ Cloudflare Workers จะมาเพิ่มใน **Authorized JavaScript origins** ตอนข้อ 8.2 หลังจาก deploy เสร็จ ส่วน **Authorized redirect URIs** ไม่ต้องเพิ่ม URL ของ Worker เพราะ Google redirect กลับมาที่ Supabase (`https://<ref>.supabase.co/auth/v1/callback`) ก่อนเสมอ
 >
 > ค่า local callback ข้างบนถูกใช้โดย `[auth.external.google]` ใน `supabase/config.toml` ซึ่งเปิด `skip_nonce_check = true` ให้แล้ว (จำเป็นสำหรับ Google sign-in บน local) ถ้าแก้ `redirect_uri` ใน config ต้องแก้ใน Google Cloud ให้ตรงกันเป๊ะ
 
@@ -137,7 +137,7 @@ GOOGLE_CLIENT_SECRET  =
 
 - [x] ปิด **Allow new users to sign up**
   - ผลคือ "มีแต่บัญชีที่มีอยู่แล้วเท่านั้นที่ล็อกอินได้" ซึ่งเป็นกลไกหลักของ ADR-0004
-- [ ] ตั้ง **Site URL** เป็น URL ของ Workers (ใส่ทีหลังได้ถ้ายังไม่ deploy)
+- [ ] ตั้ง **Site URL** เป็น URL ของ Workers — ทำในข้อ 8.2 หลัง deploy เสร็จ
 - [x] เพิ่ม `http://localhost:3000` ใน Redirect URLs สำหรับ dev
 
 **ตรวจว่าเสร็จ:** ลองล็อกอินด้วยอีเมลที่ยังไม่มีในระบบ ต้องถูกปฏิเสธ (จะทดสอบจริงตอน ticket 02)
@@ -273,21 +273,70 @@ LINE_CHANNEL_ACCESS_TOKEN  =
 CLOUDFLARE_ACCOUNT_ID =
 ```
 
-**หลัง agent deploy เสร็จ (ticket 03) — กลับมาทำส่วนนี้:**
-
-- [ ] คัดลอก URL ที่ deploy ได้ เช่น `https://wattcafe-pos.<subdomain>.workers.dev`
-- [ ] ไปที่ LINE Developers Console → channel → **Messaging API → Webhook settings**
-- [ ] วาง `<URL>/api/line/webhook`
-- [ ] กด **Verify** ต้องขึ้น Success
-- [ ] เปิด **Use webhook**
-- [ ] เปิด **Webhook redelivery** (LINE ปิดไว้โดยปริยาย การเปิดช่วยกู้ event ที่หลุด)
-- [ ] กลับไปที่ Google Cloud → Authorized JavaScript origins: เพิ่ม URL ของ Workers
-- [ ] กลับไปที่ Google Cloud → Authorized redirect URIs: เพิ่ม `<URL>/auth/v1/callback` ถ้าใช้ custom auth domain (ปกติไม่ต้อง)
-- [ ] กลับไปที่ Supabase → Site URL: ใส่ URL ของ Workers
+Worker ถูก deploy แล้วที่ URL นี้ (ตรวจสถานะสดได้จาก `npx wrangler deployments list`):
 
 ```
-APP_BASE_URL =
+https://wattcafe-pos.jatnipit-k.workers.dev
 ```
+
+### 8.1 ใส่ Worker secrets (ทำด้วยมือ ในเครื่องคุณ)
+
+แอปอ่านค่าที่เป็นความลับสองตัวจาก Worker secret ไม่ใช่จากไฟล์ `.env` หรือ build:
+
+- `SUPABASE_SERVICE_ROLE_KEY` — ให้เซิร์ฟเวอร์เรียกฐานข้อมูล
+- `LINE_CHANNEL_SECRET` — ตรวจลายเซ็น webhook
+
+รันทีละคำสั่งใน PowerShell ที่โฟลเดอร์โปรเจกต์ แล้ววางค่าจาก `.env.hosted` ตอนมีข้อความให้ใส่ (ค่าจะไม่แสดงบนจอ)
+
+```powershell
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put LINE_CHANNEL_SECRET
+```
+
+- [ ] ใส่ `SUPABASE_SERVICE_ROLE_KEY` แล้ว
+- [ ] ใส่ `LINE_CHANNEL_SECRET` แล้ว
+
+ตรวจว่าครบ (จะเห็นเฉพาะชื่อ ไม่เห็นค่า):
+
+```powershell
+npx wrangler secret list
+```
+
+- [ ] เปิด `https://wattcafe-pos.jatnipit-k.workers.dev/api/admin/users` ในเบราว์เซอร์ ต้องได้ `401 {"error":{"code":"unauthenticated",...}}` (ไม่ใช่ `500 not configured`)
+- [ ] ทดสอบ webhook ด้วย `curl` หรือให้ LINE Verify ก็ได้ ต้องไม่ขึ้น `500 not configured`
+
+### 8.2 ผูก URL กลับเข้าบริการอื่น (ทำด้วยมือ)
+
+- [ ] **Supabase → Authentication → URL Configuration → Site URL**: ใส่ `https://wattcafe-pos.jatnipit-k.workers.dev`
+- [ ] **Supabase → Redirect URLs**: เพิ่ม `https://wattcafe-pos.jatnipit-k.workers.dev/**` (หรืออย่างน้อย `/auth/callback`)
+- [ ] **Google Cloud → Credentials → OAuth client → Authorized JavaScript origins**: เพิ่ม `https://wattcafe-pos.jatnipit-k.workers.dev`
+  - ไม่ต้องเพิ่ม redirect URI ของ Worker ที่ Google เพราะ Google redirect กลับมาที่ Supabase (`https://<ref>.supabase.co/auth/v1/callback`) แล้ว Supabase ค่อยพากลับ `workers.dev`
+  - ถ้าใส่ `<worker>/auth/v1/callback` ที่ Google จะผิดและได้ `redirect_uri_mismatch`
+- [ ] **LINE Developers Console → channel → Messaging API → Webhook settings**
+  - [ ] ใส่ Webhook URL: `https://wattcafe-pos.jatnipit-k.workers.dev/api/line/webhook`
+  - [ ] กด **Verify** ต้องขึ้น Success
+  - [ ] เปิด **Use webhook**
+  - [ ] เปิด **Webhook redelivery** (LINE ปิดไว้โดยปริยาย การเปิดช่วยกู้ event ที่หลุด)
+
+### 8.3 บันทึกตัวเลข CPU และ request
+
+- [ ] **Cloudflare dashboard → Workers & Pages → wattcafe-pos → Metrics** ดู CPU time ต่อ request และจำนวน request
+- [ ] บันทึกผลลง ticket 03 (`.scratch/pos-v1/issues/03-deploy-to-cloudflare-workers.md`)
+- [ ] ถ้า CPU เกิน 10 ms ต่อ request ให้จดทางเลือก (Workers Paid) ไว้ใน ticket
+
+```
+APP_BASE_URL = https://wattcafe-pos.jatnipit-k.workers.dev
+```
+
+### 8.4 deploy ซ้ำเมื่อแก้โค้ด
+
+```powershell
+npm run deploy:vinext
+```
+
+คำสั่งนี้ build ด้วยค่าใน `.env.hosted` แล้ว deploy ขึ้น Worker เดิม (secrets ที่ตั้งไว้ไม่หาย)
+
+> ข้อจำกัดแผนฟรีที่ควรรู้: `*.workers.dev` เป็นโดเมนทดลอง Cloudflare แนะนำให้ใช้เฉพาะโปรเจกต์ส่วนตัว/งานอดิเรก ถ้าต้องการโดเมนร้านจริงให้ผูก custom domain ทีหลังได้โดยไม่ต้องแก้โค้ด
 
 ---
 
@@ -334,11 +383,11 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | `SUPABASE_DB_PASSWORD`          | ตอนสร้างโปรเจกต์ (ครั้งเดียว) | `.env.hosted` + ops secret       | ใช่ |
 | `NEXT_PUBLIC_SUPABASE_URL`      | Settings → API keys           | `.env.hosted`                    | ไม่ |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API keys           | `.env.hosted` + client bundle    | ไม่ |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` (server เท่านั้น)  | ใช่ |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Settings → API keys           | `.env.hosted` + Worker secret    | ใช่ |
 | `GOOGLE_CLIENT_ID`              | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ไม่ |
 | `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials    | `.env` (root) + `.env.hosted`    | ใช่ |
 | `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน              | `.env.hosted`                    | ไม่ |
-| `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted`                    | ใช่ |
+| `LINE_CHANNEL_SECRET`           | LINE Basic settings           | `.env.hosted` + Worker secret    | ใช่ |
 | `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab        | `.env.hosted`                    | ใช่ |
 | `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard          | `.env.hosted`                    | ไม่ |
 | `APP_BASE_URL`                  | หลัง deploy                   | `.env.hosted`                    | ไม่ |

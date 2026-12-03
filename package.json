@@ -12,26 +12,41 @@
     "db:reset": "supabase db reset",
     "auth:grant-super-admin": "node --env-file-if-exists=.env.local scripts/grant-super-admin.mjs",
     "test": "supabase start && supabase db reset --local && vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "build:vinext:hosted": "node --env-file-if-exists=.env.hosted node_modules/vite/bin/vite.js build",
+    "start:vinext": "wrangler dev --config dist/server/wrangler.json",
+    "deploy:vinext": "npm run build:vinext:hosted && vinext-cloudflare deploy --config dist/server/wrangler.json --skip-build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
+    "@vinext/cloudflare": "^1.5.0",
     "next": "^16.4.6",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^26.6.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "postgres": "^4.0.0",
     "supabase": "^2.122.0",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^5.0.5"
-  }
+    "vite": "^8.4.1",
+    "vitest": "^5.0.5",
+    "wrangler": "^4.170.0"
+  },
+  "type": "module"
 }
