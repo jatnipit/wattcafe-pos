@@ -1,0 +1,404 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * Order Service — สร้าง/แก้/ยืนยันออเดอร์ร่าง
+ *
+ * การเขียนทุกครั้งอยู่ในฟังก์ชันเดียวในฐานข้อมูล เพื่อให้ "ตรวจ version + เขียน"
+ * เกิดในทรานแซกชันเดียวกัน คนที่สองที่ใช้ version เก่าจะไม่ได้แถวกลับมา
+ * และข้อมูลของคนแรกไม่ถูกทับ
+ *
+ * เงินทุกค่าเป็นจำนวนเต็มหน่วยสตางค์เหมือนทั้งระบบ
+ */
+
+const MAX_ITEMS = 50;
+const MAX_ITEM_NAME_LENGTH = 120;
+const MAX_QUANTITY = 99;
+const MAX_UNIT_PRICE = 1_000_000;
+const MAX_CUSTOMER_NAME_LENGTH = 120;
+const MAX_ADDRESS_LENGTH = 500;
+const MAX_NOTE_LENGTH = 500;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type OrderItemOptionInput = {
+  name: string;
+};
+
+export type OrderItemInput = {
+  menuId: string | null;
+  messageId: string | null;
+  name: string;
+  quantity: number;
+  /** null = ร้านยังไม่กรอกราคา ระบบจะเติมราคาเริ่มต้นตอนยืนยัน */
+  unitPrice: number | null;
+  options: OrderItemOptionInput[];
+};
+
+export type OrderFieldsInput = {
+  customerName: string | null;
+  note: string | null;
+  address: string | null;
+};
+
+export type SavedOrder = {
+  id: string;
+  orderNumber: string;
+  status: string;
+  source: string;
+  version: number;
+  customerName: string | null;
+  note: string | null;
+  address: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+};
+
+export class InvalidOrderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidOrderError";
+  }
+}
+
+export class OrderNotFoundError extends Error {
+  constructor(message = "ไม่พบออเดอร์นี้") {
+    super(message);
+    this.name = "OrderNotFoundError";
+  }
+}
+
+export class OrderVersionConflictError extends Error {
+  constructor(
+    message = "ออเดอร์ถูกแก้โดยคนอื่นแล้ว โหลดใหม่ก่อนบันทึก",
+  ) {
+    super(message);
+    this.name = "OrderVersionConflictError";
+  }
+}
+
+export class OrderNotDraftError extends Error {
+  constructor(message = "ออเดอร์นี้ยืนยันแล้วหรือถูกลบ จึงแก้ไม่ได้") {
+    super(message);
+    this.name = "OrderNotDraftError";
+  }
+}
+
+type RawOrder = {
+  id: string;
+  order_number: string;
+  status: string;
+  source: string;
+  version: number;
+  customer_name: string | null;
+  note: string | null;
+  address_snapshot: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+};
+
+type WriteOutcome = {
+  outcome?: string;
+  order?: RawOrder;
+};
+
+function mapOrder(raw: RawOrder): SavedOrder {
+  return {
+    id: raw.id,
+    orderNumber: raw.order_number,
+    status: raw.status,
+    source: raw.source,
+    version: raw.version,
+    customerName: raw.customer_name,
+    note: raw.note,
+    address: raw.address_snapshot,
+    confirmedAt: raw.confirmed_at,
+    createdAt: raw.created_at,
+  };
+}
+
+function optionalText(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null) return null;
+
+  if (typeof value !== "string") {
+    throw new InvalidOrderError(`${field} ต้องเป็นข้อความ`);
+  }
+
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > maxLength) {
+    throw new InvalidOrderError(`${field} ยาวเกิน ${maxLength} ตัวอักษร`);
+  }
+
+  return trimmed;
+}
+
+function parseIdentifier(
+  value: unknown,
+  field: string,
+): string | null {
+  if (value === undefined || value === null || value === "") return null;
+
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+    throw new InvalidOrderError(`${field} ไม่ถูกต้อง`);
+  }
+
+  return value;
+}
+
+function parseOptions(value: unknown): OrderItemOptionInput[] {
+  if (value === undefined || value === null) return [];
+
+  if (!Array.isArray(value)) {
+    throw new InvalidOrderError("options ต้องเป็น array");
+  }
+
+  const options: OrderItemOptionInput[] = [];
+
+  for (const raw of value) {
+    const name =
+      typeof raw === "string"
+        ? raw
+        : typeof raw === "object" && raw !== null
+          ? (raw as { name?: unknown }).name
+          : undefined;
+
+    if (typeof name !== "string" || name.trim().length === 0) {
+      throw new InvalidOrderError("ชื่อตัวเลือกต้องเป็นข้อความ");
+    }
+
+    const trimmed = name.trim();
+    if (trimmed.length > 80) {
+      throw new InvalidOrderError("ชื่อตัวเลือกยาวเกิน 80 ตัวอักษร");
+    }
+
+    options.push({ name: trimmed });
+  }
+
+  return options;
+}
+
+export function parseOrderItems(input: unknown): OrderItemInput[] {
+  if (input === undefined || input === null) return [];
+
+  if (!Array.isArray(input)) {
+    throw new InvalidOrderError("items ต้องเป็น array");
+  }
+
+  if (input.length > MAX_ITEMS) {
+    throw new InvalidOrderError(
+      `ออเดอร์หนึ่งใบมีรายการได้ไม่เกิน ${MAX_ITEMS} รายการ`,
+    );
+  }
+
+  const items: OrderItemInput[] = [];
+
+  for (const [index, raw] of input.entries()) {
+    const position = index + 1;
+
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new InvalidOrderError(`รายการที่ ${position} ต้องเป็น object`);
+    }
+
+    const record = raw as Record<string, unknown>;
+
+    const name =
+      typeof record.name === "string" ? record.name.trim() : "";
+    if (name.length === 0 || name.length > MAX_ITEM_NAME_LENGTH) {
+      throw new InvalidOrderError(
+        `ชื่อรายการที่ ${position} ต้องยาว 1–${MAX_ITEM_NAME_LENGTH} ตัวอักษร`,
+      );
+    }
+
+    const quantity = record.quantity ?? 1;
+    if (
+      typeof quantity !== "number" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_QUANTITY
+    ) {
+      throw new InvalidOrderError(
+        `จำนวนของรายการที่ ${position} ต้องเป็นจำนวนเต็ม 1–${MAX_QUANTITY}`,
+      );
+    }
+
+    let unitPrice: number | null = null;
+    if (
+      record.unitPrice !== undefined &&
+      record.unitPrice !== null &&
+      record.unitPrice !== ""
+    ) {
+      if (
+        typeof record.unitPrice !== "number" ||
+        !Number.isInteger(record.unitPrice) ||
+        record.unitPrice < 0 ||
+        record.unitPrice > MAX_UNIT_PRICE
+      ) {
+        throw new InvalidOrderError(
+          `ราคาของรายการที่ ${position} ต้องเป็นจำนวนเต็ม 0–${MAX_UNIT_PRICE} สตางค์`,
+        );
+      }
+      unitPrice = record.unitPrice;
+    }
+
+    items.push({
+      menuId: parseIdentifier(record.menuId, `menuId ของรายการที่ ${position}`),
+      messageId: parseIdentifier(
+        record.messageId,
+        `messageId ของรายการที่ ${position}`,
+      ),
+      name,
+      quantity,
+      unitPrice,
+      options: parseOptions(record.options),
+    });
+  }
+
+  return items;
+}
+
+function parseFields(body: Record<string, unknown>): OrderFieldsInput {
+  return {
+    customerName: optionalText(
+      body.customerName,
+      "ชื่อลูกค้า",
+      MAX_CUSTOMER_NAME_LENGTH,
+    ),
+    note: optionalText(body.note, "หมายเหตุ", MAX_NOTE_LENGTH),
+    address: optionalText(body.address, "ที่อยู่", MAX_ADDRESS_LENGTH),
+  };
+}
+
+export function parseVersion(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1
+  ) {
+    throw new InvalidOrderError("version ต้องเป็นจำนวนเต็มตั้งแต่ 1");
+  }
+
+  return value;
+}
+
+function toRpcItems(items: OrderItemInput[]) {
+  return items.map((item) => ({
+    menu_id: item.menuId,
+    message_id: item.messageId,
+    name: item.name,
+    quantity: item.quantity,
+    unit_price: item.unitPrice,
+    options: item.options,
+  }));
+}
+
+function readOutcome(data: unknown): WriteOutcome {
+  if (typeof data !== "object" || data === null) {
+    return {};
+  }
+
+  return data as WriteOutcome;
+}
+
+function unwrap(data: unknown): SavedOrder {
+  const result = readOutcome(data);
+
+  if (result.outcome === "not_found") {
+    throw new OrderNotFoundError();
+  }
+  if (result.outcome === "version_conflict") {
+    throw new OrderVersionConflictError();
+  }
+  if (result.outcome === "not_draft") {
+    throw new OrderNotDraftError();
+  }
+  if (result.outcome !== "ok" || !result.order) {
+    throw new Error("คำตอบจากฐานข้อมูลไม่ถูกต้อง");
+  }
+
+  return mapOrder(result.order);
+}
+
+/** POST /api/orders — สร้างออเดอร์ร่างเองโดยไม่มีข้อความจากลูกค้า */
+export async function createManualOrder(
+  service: SupabaseClient,
+  body: unknown,
+): Promise<SavedOrder> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const record = body as Record<string, unknown>;
+  const fields = parseFields(record);
+  const items = parseOrderItems(record.items);
+
+  const { data, error } = await service.rpc("create_manual_order", {
+    p_customer_name: fields.customerName,
+    p_note: fields.note,
+    p_address: fields.address,
+    p_items: toRpcItems(items),
+  });
+
+  if (error) throw error;
+
+  return unwrap(data);
+}
+
+/** PATCH /api/orders/:id — แทนที่รายการและข้อมูลหัวใบของออเดอร์ร่าง */
+export async function updateDraftOrder(
+  service: SupabaseClient,
+  orderId: string,
+  body: unknown,
+): Promise<SavedOrder> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const record = body as Record<string, unknown>;
+  const version = parseVersion(record.version);
+  const fields = parseFields(record);
+  const items = parseOrderItems(record.items);
+
+  const { data, error } = await service.rpc("update_draft_order", {
+    p_order_id: orderId,
+    p_expected_version: version,
+    p_customer_name: fields.customerName,
+    p_note: fields.note,
+    p_address: fields.address,
+    p_items: toRpcItems(items),
+  });
+
+  if (error) throw error;
+
+  return unwrap(data);
+}
+
+/** POST /api/orders/:id/confirm — เติมราคาเริ่มต้นและเปลี่ยนเป็น Received */
+export async function confirmDraftOrder(
+  service: SupabaseClient,
+  orderId: string,
+  body: unknown,
+): Promise<SavedOrder> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const version = parseVersion((body as Record<string, unknown>).version);
+
+  const { data, error } = await service.rpc("confirm_draft_order", {
+    p_order_id: orderId,
+    p_expected_version: version,
+  });
+
+  if (error) throw error;
+
+  return unwrap(data);
+}
+
+export function isOrderId(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}

@@ -6,6 +6,8 @@ import { requireViewer } from "@/src/auth/guards";
 import { createServiceClient } from "@/src/db/supabase";
 import { listRecentOrders, type BoardOrder } from "@/src/orders/queries";
 
+import { NewOrderButton } from "./new-order-button";
+
 const timestampFormat = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
   day: "numeric",
@@ -80,18 +82,21 @@ async function Board() {
           <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
             กระดานออเดอร์
           </h1>
-          <nav className="flex items-center gap-3 text-sm">
-            {viewer.role === "super_admin" ? (
-              <Link className="underline" href="/admin">
-                จัดการบัญชี
-              </Link>
-            ) : null}
-            <form action="/auth/logout" method="post">
-              <button type="submit" className="underline">
-                ออกจากระบบ
-              </button>
-            </form>
-          </nav>
+          <div className="flex flex-wrap items-center gap-3">
+            <NewOrderButton />
+            <nav className="flex items-center gap-3 text-sm">
+              {viewer.role === "super_admin" ? (
+                <Link className="underline" href="/admin">
+                  จัดการบัญชี
+                </Link>
+              ) : null}
+              <form action="/auth/logout" method="post">
+                <button type="submit" className="underline">
+                  ออกจากระบบ
+                </button>
+              </form>
+            </nav>
+          </div>
         </div>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           ข้อความที่ร้านส่งต่อเข้ามาใน LINE OA · ระบบไม่ส่งข้อความตอบกลับ
@@ -124,9 +129,12 @@ function OrderCard({ order }: { order: BoardOrder }) {
     <li className="rounded-xl border border-zinc-200 bg-white px-4 py-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-zinc-500">
+          <Link
+            className="font-mono text-xs text-zinc-500 underline"
+            href={`/orders/${order.id}`}
+          >
             {order.orderNumber}
-          </span>
+          </Link>
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
             {statusLabels[order.status] ?? order.status}
           </span>
@@ -183,11 +191,16 @@ function OrderCard({ order }: { order: BoardOrder }) {
                   <span className="text-zinc-800 dark:text-zinc-200">
                     {item.name}
                     <span className="ml-2 text-xs text-zinc-500">
-                      {item.quantity} × {formatMoney(item.unitPrice)}
+                      {item.quantity} ×{" "}
+                      {item.unitPrice === null
+                        ? "ยังไม่ตั้งราคา"
+                        : formatMoney(item.unitPrice)}
                     </span>
                   </span>
                   <span className="shrink-0 font-medium text-zinc-900 dark:text-zinc-100">
-                    {formatMoney(item.lineTotal)}
+                    {item.lineTotal === null
+                      ? "—"
+                      : formatMoney(item.lineTotal)}
                   </span>
                 </li>
               ))}
@@ -202,6 +215,12 @@ function OrderCard({ order }: { order: BoardOrder }) {
             </div>
           </>
         )}
+      </div>
+
+      <div className="mt-3 flex justify-end">
+        <Link className="text-sm underline" href={`/orders/${order.id}`}>
+          {order.status === "draft" ? "แก้ไขและยืนยัน" : "ดูรายละเอียด"}
+        </Link>
       </div>
     </li>
   );

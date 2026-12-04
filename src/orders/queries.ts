@@ -6,8 +6,9 @@ export type BoardOrderItem = {
   id: string;
   name: string;
   quantity: number;
-  unitPrice: number;
-  lineTotal: number;
+  /** null = รายการที่ร้านเพิ่มเองแต่ยังไม่กรอกราคา (เติมตอนยืนยัน) */
+  unitPrice: number | null;
+  lineTotal: number | null;
   options: string[];
 };
 
@@ -35,10 +36,12 @@ type OrderRow = {
 type OrderItemRow = {
   id: string;
   order_id: string;
+  menu_id?: string | null;
+  message_id?: string | null;
   name: string;
   quantity: number;
-  unit_price: number;
-  line_total: number;
+  unit_price: number | null;
+  line_total: number | null;
   options_snapshot: unknown;
 };
 
@@ -76,6 +79,7 @@ export async function listRecentOrders(
     .select(
       "id, order_number, status, sender_line_user_id, created_at, last_message_at",
     )
+    .is("deleted_at", null)
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(limit);
 
@@ -144,9 +148,173 @@ export async function listRecentOrders(
       senderLineUserId: order.sender_line_user_id,
       createdAt: order.created_at,
       lastMessageAt: order.last_message_at,
-      total: items.reduce((sum, item) => sum + item.lineTotal, 0),
+      total: items.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
       items,
       messages: messagesByOrder.get(order.id) ?? [],
     };
   });
+}
+
+export type EditableOrderItem = {
+  id: string;
+  menuId: string | null;
+  messageId: string | null;
+  name: string;
+  quantity: number;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  options: string[];
+};
+
+export type EditableOrder = {
+  id: string;
+  orderNumber: string;
+  status: string;
+  source: string;
+  version: number;
+  customerName: string | null;
+  note: string | null;
+  address: string | null;
+  createdAt: string;
+  confirmedAt: string | null;
+  lastMessageAt: string | null;
+  items: EditableOrderItem[];
+  messages: BoardMessage[];
+};
+
+export type MenuChoice = {
+  id: string;
+  name: string;
+  basePrice: number;
+  isAvailable: boolean;
+};
+
+type EditableOrderRow = {
+  id: string;
+  order_number: string;
+  status: string;
+  source: string;
+  version: number;
+  customer_name: string | null;
+  note: string | null;
+  address_snapshot: string | null;
+  created_at: string;
+  confirmed_at: string | null;
+  last_message_at: string | null;
+};
+
+type EditItemRow = {
+  id: string;
+  menu_id: string | null;
+  message_id: string | null;
+  name: string;
+  quantity: number;
+  unit_price: number | null;
+  line_total: number | null;
+  options_snapshot: unknown;
+};
+
+type MenuChoiceRow = {
+  id: string;
+  name: string;
+  base_price: number;
+  is_available: boolean;
+};
+
+/**
+ * ข้อมูลสำหรับหน้าจอแก้ไข/ยืนยันออเดอร์
+ *
+ * คืน null เมื่อไม่พบหรือใบนั้นอยู่ในถังขยะแล้ว เพื่อให้หน้าจอตอบ 404
+ */
+export async function getOrderForEdit(
+  client: SupabaseClient,
+  orderId: string,
+): Promise<EditableOrder | null> {
+  const { data: orderData, error: orderError } = await client
+    .from("orders")
+    .select(
+      "id, order_number, status, source, version, customer_name, note, " +
+        "address_snapshot, created_at, confirmed_at, last_message_at",
+    )
+    .eq("id", orderId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (orderError) throw orderError;
+  if (!orderData) return null;
+
+  const order = orderData as unknown as EditableOrderRow;
+
+  const [itemsResult, messagesResult] = await Promise.all([
+    client
+      .from("order_items")
+      .select(
+        "id, menu_id, message_id, name, quantity, unit_price, line_total, " +
+          "options_snapshot",
+      )
+      .eq("order_id", order.id)
+      .order("created_at", { ascending: true }),
+    client
+      .from("messages")
+      .select("id, order_id, body, sent_at, received_at, sender_line_user_id")
+      .eq("order_id", order.id)
+      .order("sent_at", { ascending: true }),
+  ]);
+
+  if (itemsResult.error) throw itemsResult.error;
+  if (messagesResult.error) throw messagesResult.error;
+
+  return {
+    id: order.id,
+    orderNumber: order.order_number,
+    status: order.status,
+    source: order.source,
+    version: order.version,
+    customerName: order.customer_name,
+    note: order.note,
+    address: order.address_snapshot,
+    createdAt: order.created_at,
+    confirmedAt: order.confirmed_at,
+    lastMessageAt: order.last_message_at,
+    items: ((itemsResult.data ?? []) as unknown as EditItemRow[]).map(
+      (row) => ({
+        id: row.id,
+        menuId: row.menu_id,
+        messageId: row.message_id,
+        name: row.name,
+        quantity: row.quantity,
+        unitPrice: row.unit_price,
+        lineTotal: row.line_total,
+        options: optionNames(row.options_snapshot),
+      }),
+    ),
+    messages: ((messagesResult.data ?? []) as unknown as MessageRow[]).map(
+      (row) => ({
+        id: row.id,
+        body: row.body,
+        sentAt: row.sent_at,
+        receivedAt: row.received_at,
+        senderLineUserId: row.sender_line_user_id,
+      }),
+    ),
+  };
+}
+
+/** เมนูทั้งหมดสำหรับตัวเลือกในหน้าจอแก้ไข (รวมที่ปิดขายเพื่อให้เห็นบริบท) */
+export async function listMenuChoices(
+  client: SupabaseClient,
+): Promise<MenuChoice[]> {
+  const { data, error } = await client
+    .from("menus")
+    .select("id, name, base_price, is_available")
+    .order("name", { ascending: true });
+
+  if (error) throw error;
+
+  return ((data ?? []) as unknown as MenuChoiceRow[]).map((row) => ({
+    id: row.id,
+    name: row.name,
+    basePrice: row.base_price,
+    isAvailable: row.is_available,
+  }));
 }

@@ -1,0 +1,57 @@
+/** รูปแบบเงินและสถานะที่ใช้ร่วมกันระหว่างกระดานกับหน้าจอแก้ไขออเดอร์ */
+
+export const orderStatusLabels: Record<string, string> = {
+  draft: "ร่าง",
+  received: "รับแล้ว",
+  preparing: "กำลังทำ",
+  delivering: "กำลังส่ง",
+  delivered: "ส่งแล้ว",
+  cancelled: "ยกเลิก",
+};
+
+const moneyFormat = new Intl.NumberFormat("th-TH", {
+  style: "currency",
+  currency: "THB",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/** เงินในฐานข้อมูลเป็นสตางค์ แสดงผลเป็นบาท */
+export function formatMoney(satang: number): string {
+  return moneyFormat.format(satang / 100);
+}
+
+/** ค่าในช่องกรอกคิดเป็นบาท แต่ตัด .00 ท้ายออกให้อ่านง่าย */
+export function formatSatangInput(satang: number | null): string {
+  if (satang === null) return "";
+  return (satang / 100)
+    .toFixed(2)
+    .replace(/\.00$/, "")
+    .replace(/(\.\d)0$/, "$1");
+}
+
+/**
+ * แปลงค่าที่ร้านพิมพ์ (บาท) เป็นสตางค์
+ *
+ * ค่าว่างหมายถึง "ยังไม่ตั้งราคา" ไม่ใช่ 0 เพราะ 0 คือของแถม
+ */
+export function parseBahtInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+
+  const baht = Number(trimmed);
+  if (!Number.isFinite(baht) || baht < 0) return null;
+
+  return Math.round(baht * 100);
+}
+
+export function formatTimestamp(value: string): string {
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(value));
+}
