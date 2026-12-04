@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:line-sim": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev/line-sim.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

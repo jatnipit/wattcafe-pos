@@ -24,3 +24,11 @@
 - เทสต์ `tests/menus-api.test.ts` ครอบสิทธิ์ 401/403, ชื่อคาบเกี่ยวกัน (`ชา`, `ชาไทย`, `ชาเขียว`, `โกโก้`, `โกโก้ปั่น`) ว่า matcher เลือกคำยาวสุด, คำซ้ำ และการไม่เขียนข้อมูลบางส่วน
 
 ยังเหลือ: หน้าจอจัดการ, แก้/ลบเมนู, กลุ่มตัวเลือก, และคำเรียกเพิ่มเติม
+
+**2026-12-04 — เพิ่มเครื่องมือจำลอง LINE webhook สำหรับเทส local**
+
+- `scripts/dev/line-sim.mjs` + `npm run dev:line-sim`: สร้าง payload แบบ LINE, เซ็น HMAC ด้วย `LINE_CHANNEL_SECRET`, POST เข้า `localhost:3000/api/line/webhook` จริง
+- seed เมนูชื่อคาบเกี่ยวผ่าน `create_menus_with_terms` ตัวเดียวกับ API แล้วตรวจว่า matcher เลือกคำยาวสุด (`ทดสอบโกโก้ปั่น` ไม่ถูกแยกเป็น `ทดสอบโกโก้` + `ปั่น`)
+- รองรับ `--seed` ชื่อเมนูจริง, `--text` ข้อความเอง, `--group` ทดสอบหน้าต่าง 10 วินาที, `--cleanup`/`--cleanup-only`
+- กันการเขียน production ด้วยการบังคับให้ Supabase URL และ dev URL เป็น local เว้นแต่ใส่ `--allow-remote`
+- เอกสารวิธีใช้และทางเลือก tunnel สำหรับ LINE จริงอยู่ที่ `docs/local-line-simulation.md`
