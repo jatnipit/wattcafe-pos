@@ -90,9 +90,14 @@ async function Board() {
                 ถังขยะ
               </Link>
               {viewer.role === "super_admin" ? (
-                <Link className="underline" href="/admin">
-                  จัดการบัญชี
-                </Link>
+                <>
+                  <Link className="underline" href="/admin/menus">
+                    จัดการเมนู
+                  </Link>
+                  <Link className="underline" href="/admin">
+                    จัดการบัญชี
+                  </Link>
+                </>
               ) : null}
               <form action="/auth/logout" method="post">
                 <button type="submit" className="underline">

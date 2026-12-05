@@ -63,6 +63,9 @@ async function AdminContent({
             จัดการบัญชี
           </h1>
           <nav className="flex items-center gap-3 text-sm">
+            <Link className="underline" href="/admin/menus">
+              จัดการเมนู
+            </Link>
             <Link className="underline" href="/">
               กลับไปกระดาน
             </Link>

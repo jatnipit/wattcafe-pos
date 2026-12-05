@@ -8,6 +8,21 @@ import {
   DuplicateMenuTermError,
   InvalidMenuError,
 } from "@/src/menus/service";
+import { listMenuAdminData } from "@/src/menus/admin";
+
+/**
+ * GET /api/menus
+ *
+ * Super Admin เท่านั้น: ข้อมูลเมนู กลุ่มตัวเลือก ค่าตัวเลือก และคำเรียก
+ * สำหรับหน้าจอจัดการ
+ */
+export async function GET() {
+  const auth = await requireApiSuperAdmin();
+  if (!auth.ok) return auth.response;
+
+  const data = await listMenuAdminData(createServiceClient());
+  return NextResponse.json(data);
+}
 
 /**
  * POST /api/menus
