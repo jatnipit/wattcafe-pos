@@ -318,3 +318,78 @@ export async function listMenuChoices(
     isAvailable: row.is_available,
   }));
 }
+
+export type TrashedOrder = {
+  id: string;
+  orderNumber: string;
+  status: string;
+  deletedAt: string;
+  createdAt: string;
+  itemCount: number;
+  total: number;
+};
+
+type TrashedOrderRow = {
+  id: string;
+  order_number: string;
+  status: string;
+  deleted_at: string;
+  created_at: string;
+};
+
+/**
+ * ใบที่อยู่ในถังขยะ เรียงจากที่เพิ่งลบล่าสุด
+ *
+ * ถังขยะแยกจากกระดานหลักและไม่ถูกนับยอดขาย เพราะทั้งสองที่กรอง
+ * `deleted_at is null` เหมือนกัน
+ */
+export async function listTrashedOrders(
+  client: SupabaseClient,
+): Promise<TrashedOrder[]> {
+  const { data, error } = await client
+    .from("orders")
+    .select("id, order_number, status, deleted_at, created_at")
+    .not("deleted_at", "is", null)
+    .order("deleted_at", { ascending: false });
+
+  if (error) throw error;
+
+  const orders = (data ?? []) as unknown as TrashedOrderRow[];
+  if (orders.length === 0) return [];
+
+  const { data: itemData, error: itemError } = await client
+    .from("order_items")
+    .select("order_id, line_total")
+    .in(
+      "order_id",
+      orders.map((order) => order.id),
+    );
+
+  if (itemError) throw itemError;
+
+  const totals = new Map<string, { count: number; total: number }>();
+
+  for (const item of (itemData ?? []) as unknown as {
+    order_id: string;
+    line_total: number | null;
+  }[]) {
+    const current = totals.get(item.order_id) ?? { count: 0, total: 0 };
+    current.count += 1;
+    current.total += item.line_total ?? 0;
+    totals.set(item.order_id, current);
+  }
+
+  return orders.map((order) => {
+    const summary = totals.get(order.id) ?? { count: 0, total: 0 };
+
+    return {
+      id: order.id,
+      orderNumber: order.order_number,
+      status: order.status,
+      deletedAt: order.deleted_at,
+      createdAt: order.created_at,
+      itemCount: summary.count,
+      total: summary.total,
+    };
+  });
+}

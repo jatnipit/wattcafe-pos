@@ -74,7 +74,9 @@ export function OrderEditor({
   const [items, setItems] = useState<DraftItem[]>(() =>
     order.items.map(toDraftItem),
   );
-  const [busy, setBusy] = useState<"save" | "confirm" | null>(null);
+  const [busy, setBusy] = useState<"save" | "confirm" | "delete" | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -203,6 +205,42 @@ export function OrderEditor({
 
       if (!response.ok) {
         setError(data.error?.message ?? "ยืนยันออเดอร์ไม่สำเร็จ");
+        return;
+      }
+
+      router.push("/");
+      router.refresh();
+    } catch {
+      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (
+      !window.confirm(
+        "ย้ายออเดอร์นี้ไปถังขยะ? ใบจะหายจากกระดานแต่กู้คืนได้จนถึงรอบล้างถัดไป",
+      )
+    ) {
+      return;
+    }
+
+    setBusy("delete");
+    setError(null);
+    setNotice(null);
+
+    try {
+      const response = await fetch(`/api/orders/${order.id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version }),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        setError(data.error?.message ?? "ลบออเดอร์ไม่สำเร็จ");
         return;
       }
 
@@ -463,7 +501,20 @@ export function OrderEditor({
         >
           {busy === "confirm" ? "กำลังยืนยัน..." : "ยืนยันออเดอร์"}
         </button>
+
+        <button
+          type="button"
+          onClick={handleDelete}
+          disabled={busy !== null}
+          className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+        >
+          {busy === "delete" ? "กำลังย้าย..." : "ย้ายไปถังขยะ"}
+        </button>
       </div>
+
+      <p className="text-xs text-zinc-500">
+        ใบที่ย้ายไปถังขยะยังกู้คืนได้จนถึงรอบล้างถัดไป และจะไม่ถูกนับบนกระดานหรือยอดขาย
+      </p>
     </div>
   );
 }

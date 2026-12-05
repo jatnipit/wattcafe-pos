@@ -51,6 +51,7 @@ export type SavedOrder = {
   note: string | null;
   address: string | null;
   confirmedAt: string | null;
+  deletedAt: string | null;
   createdAt: string;
 };
 
@@ -84,6 +85,13 @@ export class OrderNotDraftError extends Error {
   }
 }
 
+export class OrderNotDeletedError extends Error {
+  constructor(message = "ออเดอร์นี้ไม่ได้อยู่ในถังขยะ") {
+    super(message);
+    this.name = "OrderNotDeletedError";
+  }
+}
+
 type RawOrder = {
   id: string;
   order_number: string;
@@ -94,6 +102,7 @@ type RawOrder = {
   note: string | null;
   address_snapshot: string | null;
   confirmed_at: string | null;
+  deleted_at: string | null;
   created_at: string;
 };
 
@@ -113,6 +122,7 @@ function mapOrder(raw: RawOrder): SavedOrder {
     note: raw.note,
     address: raw.address_snapshot,
     confirmedAt: raw.confirmed_at,
+    deletedAt: raw.deleted_at,
     createdAt: raw.created_at,
   };
 }
@@ -304,7 +314,10 @@ function readOutcome(data: unknown): WriteOutcome {
   return data as WriteOutcome;
 }
 
-function unwrap(data: unknown): SavedOrder {
+function unwrap(
+  data: unknown,
+  notDraftMessage?: string,
+): SavedOrder {
   const result = readOutcome(data);
 
   if (result.outcome === "not_found") {
@@ -313,8 +326,11 @@ function unwrap(data: unknown): SavedOrder {
   if (result.outcome === "version_conflict") {
     throw new OrderVersionConflictError();
   }
+  if (result.outcome === "not_deleted") {
+    throw new OrderNotDeletedError();
+  }
   if (result.outcome === "not_draft") {
-    throw new OrderNotDraftError();
+    throw new OrderNotDraftError(notDraftMessage);
   }
   if (result.outcome !== "ok" || !result.order) {
     throw new Error("คำตอบจากฐานข้อมูลไม่ถูกต้อง");
@@ -397,6 +413,45 @@ export async function confirmDraftOrder(
   if (error) throw error;
 
   return unwrap(data);
+}
+
+/** DELETE /api/orders/:id — ย้ายใบร่างเข้าถังขยะ (กู้คืนได้) */
+export async function deleteDraftOrder(
+  service: SupabaseClient,
+  orderId: string,
+  body: unknown,
+): Promise<SavedOrder> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const version = parseVersion((body as Record<string, unknown>).version);
+
+  const { data, error } = await service.rpc("delete_draft_order", {
+    p_order_id: orderId,
+    p_expected_version: version,
+  });
+
+  if (error) throw error;
+
+  return unwrap(
+    data,
+    "ออเดอร์ที่ยืนยันแล้วลบไม่ได้ ใช้การยกเลิกแทน",
+  );
+}
+
+/** POST /api/orders/:id/restore — นำใบกลับจากถังขยะพร้อมรายการเดิม */
+export async function restoreDraftOrder(
+  service: SupabaseClient,
+  orderId: string,
+): Promise<SavedOrder> {
+  const { data, error } = await service.rpc("restore_draft_order", {
+    p_order_id: orderId,
+  });
+
+  if (error) throw error;
+
+  return unwrap(data, "ออเดอร์นี้ไม่ใช่ใบร่าง จึงกู้คืนไม่ได้");
 }
 
 export function isOrderId(value: string): boolean {

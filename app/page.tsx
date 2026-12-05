@@ -85,6 +85,9 @@ async function Board() {
           <div className="flex flex-wrap items-center gap-3">
             <NewOrderButton />
             <nav className="flex items-center gap-3 text-sm">
+              <Link className="underline" href="/trash">
+                ถังขยะ
+              </Link>
               {viewer.role === "super_admin" ? (
                 <Link className="underline" href="/admin">
                   จัดการบัญชี
