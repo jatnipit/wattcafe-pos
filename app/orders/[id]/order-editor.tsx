@@ -69,7 +69,6 @@ export function OrderEditor({
 
   const [version, setVersion] = useState(order.version);
   const [customerName, setCustomerName] = useState(order.customerName ?? "");
-  const [address, setAddress] = useState(order.address ?? "");
   const [note, setNote] = useState(order.note ?? "");
   const [items, setItems] = useState<DraftItem[]>(() =>
     order.items.map(toDraftItem),
@@ -130,7 +129,6 @@ export function OrderEditor({
     return {
       version,
       customerName,
-      address,
       note,
       items: items.map((item) => ({
         menuId: item.menuId,
@@ -260,29 +258,16 @@ export function OrderEditor({
           ข้อมูลลูกค้า
         </h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">ชื่อลูกค้า</span>
-            <input
-              value={customerName}
-              onChange={(event) => setCustomerName(event.target.value)}
-              maxLength={120}
-              placeholder="ไม่บังคับ"
-              className={inputClass}
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">ที่อยู่จัดส่ง</span>
-            <input
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              maxLength={500}
-              placeholder="เช่น 99/349"
-              className={inputClass}
-            />
-          </label>
-        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">ชื่อลูกค้า</span>
+          <input
+            value={customerName}
+            onChange={(event) => setCustomerName(event.target.value)}
+            maxLength={120}
+            placeholder="ไม่บังคับ"
+            className={inputClass}
+          />
+        </label>
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">หมายเหตุ</span>

@@ -41,3 +41,7 @@
 - `npm test` 277 passed · `npm run typecheck` · `npm run lint` · `npm run build` ผ่าน
 
 หมายเหตุ: หน้ายืนยันเป็น read-only หลัง Received แล้ว (การเปลี่ยนสถานะถัดไปเป็น ticket 07) และยังไม่มีถังขยะ (ticket 05b)
+
+**2026-12-05 — ถอดที่อยู่ออกภายหลังตาม ADR-0008**
+
+ส่วนที่อยู่ที่เพิ่มไว้ใน ticket นี้ถูกถอดออกทั้งระบบ (คอลัมน์ `orders.address_snapshot`, API, UI, เทสต์) เพราะ v1 ไม่มีการจัดส่ง acceptance criteria เดิมของ ticket 05 ไม่ได้อ้างถึงที่อยู่ จึงไม่กระทบสถานะ done

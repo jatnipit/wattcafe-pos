@@ -184,7 +184,6 @@ export type EditableOrder = {
   version: number;
   customerName: string | null;
   note: string | null;
-  address: string | null;
   createdAt: string;
   confirmedAt: string | null;
   deliveredAt: string | null;
@@ -211,7 +210,6 @@ type EditableOrderRow = {
   version: number;
   customer_name: string | null;
   note: string | null;
-  address_snapshot: string | null;
   created_at: string;
   confirmed_at: string | null;
   delivered_at: string | null;
@@ -265,7 +263,7 @@ export async function getOrderForEdit(
     .from("orders")
     .select(
       "id, order_number, status, source, version, customer_name, note, " +
-        "address_snapshot, created_at, confirmed_at, delivered_at, " +
+        "created_at, confirmed_at, delivered_at, " +
         "cancelled_at, cancelled_reason, last_message_at",
     )
     .eq("id", orderId)
@@ -334,7 +332,6 @@ export async function getOrderForEdit(
     version: order.version,
     customerName: order.customer_name,
     note: order.note,
-    address: order.address_snapshot,
     createdAt: order.created_at,
     confirmedAt: order.confirmed_at,
     deliveredAt: order.delivered_at,

@@ -121,18 +121,12 @@ function ReadOnlyOrder({
         </p>
       ) : null}
 
-      {order.customerName || order.address || order.note ? (
+      {order.customerName || order.note ? (
         <section className="flex flex-col gap-1 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-800">
           {order.customerName ? (
             <p>
               <span className="text-zinc-500">ชื่อลูกค้า: </span>
               {order.customerName}
-            </p>
-          ) : null}
-          {order.address ? (
-            <p>
-              <span className="text-zinc-500">ที่อยู่: </span>
-              {order.address}
             </p>
           ) : null}
           {order.note ? (

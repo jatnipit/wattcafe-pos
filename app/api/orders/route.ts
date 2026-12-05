@@ -15,7 +15,6 @@ import { createManualOrder, InvalidOrderError } from "@/src/orders/service";
  *   {
  *     "customerName": "ป้าแดง",
  *     "note": "ไม่หวาน",
- *     "address": "99/349",
  *     "items": [
  *       { "name": "ชาไทย", "quantity": 1, "unitPrice": 3000, "options": [] }
  *     ]

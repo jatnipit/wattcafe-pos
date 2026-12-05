@@ -53,7 +53,6 @@ type OrderRow = {
   version: number;
   customer_name: string | null;
   note: string | null;
-  address_snapshot: string | null;
   confirmed_at: Date | null;
   created_at: Date;
 };
@@ -103,7 +102,7 @@ async function sendText(
 async function latestOrder(): Promise<OrderRow> {
   const [row] = await sql<OrderRow[]>`
     select id, order_number, status, source, version, customer_name, note,
-           address_snapshot, confirmed_at, created_at
+           confirmed_at, created_at
     from public.orders
     order by created_at desc, order_number desc
     limit 1
@@ -215,7 +214,6 @@ describe("POST /api/orders", () => {
 
     const response = await createOrder(signed.jar, {
       customerName: "ป้าแดง",
-      address: "99/349",
       note: "ไม่หวาน",
       items: [
         {
@@ -235,7 +233,6 @@ describe("POST /api/orders", () => {
       source: "manual",
       version: 1,
       customer_name: "ป้าแดง",
-      address_snapshot: "99/349",
       note: "ไม่หวาน",
     });
 

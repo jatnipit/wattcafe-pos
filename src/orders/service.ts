@@ -15,7 +15,6 @@ const MAX_ITEM_NAME_LENGTH = 120;
 const MAX_QUANTITY = 99;
 const MAX_UNIT_PRICE = 1_000_000;
 const MAX_CUSTOMER_NAME_LENGTH = 120;
-const MAX_ADDRESS_LENGTH = 500;
 const MAX_NOTE_LENGTH = 500;
 
 const UUID_PATTERN =
@@ -38,7 +37,6 @@ export type OrderItemInput = {
 export type OrderFieldsInput = {
   customerName: string | null;
   note: string | null;
-  address: string | null;
 };
 
 export type SavedOrder = {
@@ -49,7 +47,6 @@ export type SavedOrder = {
   version: number;
   customerName: string | null;
   note: string | null;
-  address: string | null;
   confirmedAt: string | null;
   deliveredAt: string | null;
   cancelledAt: string | null;
@@ -144,7 +141,6 @@ type RawOrder = {
   version: number;
   customer_name: string | null;
   note: string | null;
-  address_snapshot: string | null;
   confirmed_at: string | null;
   delivered_at: string | null;
   cancelled_at: string | null;
@@ -167,7 +163,6 @@ function mapOrder(raw: RawOrder): SavedOrder {
     version: raw.version,
     customerName: raw.customer_name,
     note: raw.note,
-    address: raw.address_snapshot,
     confirmedAt: raw.confirmed_at,
     deliveredAt: raw.delivered_at,
     cancelledAt: raw.cancelled_at,
@@ -329,7 +324,6 @@ function parseFields(body: Record<string, unknown>): OrderFieldsInput {
       MAX_CUSTOMER_NAME_LENGTH,
     ),
     note: optionalText(body.note, "หมายเหตุ", MAX_NOTE_LENGTH),
-    address: optionalText(body.address, "ที่อยู่", MAX_ADDRESS_LENGTH),
   };
 }
 
@@ -414,7 +408,6 @@ export async function createManualOrder(
   const { data, error } = await service.rpc("create_manual_order", {
     p_customer_name: fields.customerName,
     p_note: fields.note,
-    p_address: fields.address,
     p_items: toRpcItems(items),
   });
 
@@ -443,7 +436,6 @@ export async function updateDraftOrder(
     p_expected_version: version,
     p_customer_name: fields.customerName,
     p_note: fields.note,
-    p_address: fields.address,
     p_items: toRpcItems(items),
   });
 
