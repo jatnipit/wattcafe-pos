@@ -9,6 +9,16 @@ export const orderStatusLabels: Record<string, string> = {
   cancelled: "ยกเลิก",
 };
 
+export const paymentStatusLabels: Record<string, string> = {
+  unpaid: "ยังไม่ชำระ",
+  paid: "ชำระแล้ว",
+};
+
+export const paymentMethodLabels: Record<string, string> = {
+  cash: "เงินสด",
+  transfer: "โอน",
+};
+
 const moneyFormat = new Intl.NumberFormat("th-TH", {
   style: "currency",
   currency: "THB",

@@ -19,6 +19,7 @@ import { isOrderId } from "@/src/orders/service";
 
 import { OrderEditor } from "./order-editor";
 import { OrderActions } from "./order-actions";
+import { PaymentPanel } from "./payment-panel";
 
 export default function OrderPage({ params }: PageProps<"/orders/[id]">) {
   return (
@@ -113,6 +114,15 @@ function ReadOnlyOrder({
         status={order.status}
         version={order.version}
         viewerRole={viewerRole}
+      />
+
+      <PaymentPanel
+        key={order.version}
+        orderId={order.id}
+        orderStatus={order.status}
+        initialVersion={order.version}
+        payment={order.payment}
+        history={order.paymentHistory}
       />
 
       {order.cancelledReason ? (

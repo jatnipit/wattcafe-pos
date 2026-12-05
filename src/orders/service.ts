@@ -1,5 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  type PaymentInfo,
+  type PaymentMethod,
+  type PaymentStatus,
+  unpaidPayment,
+} from "@/src/orders/payment";
+
 /**
  * Order Service — สร้าง/แก้/ยืนยันออเดอร์ร่าง
  *
@@ -16,6 +23,8 @@ const MAX_QUANTITY = 99;
 const MAX_UNIT_PRICE = 1_000_000;
 const MAX_CUSTOMER_NAME_LENGTH = 120;
 const MAX_NOTE_LENGTH = 500;
+const MAX_TRANSFER_REFERENCE_LENGTH = 120;
+const MAX_PAYMENT_AMOUNT = 1_000_000_000;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -133,6 +142,18 @@ export class CancelReasonRequiredError extends Error {
   }
 }
 
+export class OrderNotPayableError extends Error {
+  constructor(message = "ออเดอร์ร่างยังบันทึกการชำระเงินไม่ได้ ยืนยันออเดอร์ก่อน") {
+    super(message);
+    this.name = "OrderNotPayableError";
+  }
+}
+
+export type OrderWithPayment = {
+  order: SavedOrder;
+  payment: PaymentInfo;
+};
+
 type RawOrder = {
   id: string;
   order_number: string;
@@ -152,6 +173,15 @@ type RawOrder = {
 type WriteOutcome = {
   outcome?: string;
   order?: RawOrder;
+  payment?: RawPayment | null;
+};
+
+type RawPayment = {
+  status: string;
+  method: string | null;
+  paid_at: string | null;
+  amount_received: number | null;
+  transfer_reference: string | null;
 };
 
 function mapOrder(raw: RawOrder): SavedOrder {
@@ -169,6 +199,18 @@ function mapOrder(raw: RawOrder): SavedOrder {
     cancelledReason: raw.cancelled_reason,
     deletedAt: raw.deleted_at,
     createdAt: raw.created_at,
+  };
+}
+
+function mapPayment(raw: RawPayment | null | undefined): PaymentInfo {
+  if (!raw) return unpaidPayment;
+
+  return {
+    status: raw.status as PaymentStatus,
+    method: raw.method as PaymentMethod | null,
+    paidAt: raw.paid_at,
+    amountReceived: raw.amount_received,
+    transferReference: raw.transfer_reference,
   };
 }
 
@@ -392,6 +434,19 @@ function unwrap(
   return mapOrder(result.order);
 }
 
+function unwrapPayment(data: unknown): OrderWithPayment {
+  const result = readOutcome(data);
+
+  if (result.outcome === "not_payable") {
+    throw new OrderNotPayableError();
+  }
+
+  return {
+    order: unwrap(data),
+    payment: mapPayment(result.payment),
+  };
+}
+
 /** POST /api/orders — สร้างออเดอร์ร่างเองโดยไม่มีข้อความจากลูกค้า */
 export async function createManualOrder(
   service: SupabaseClient,
@@ -499,6 +554,48 @@ function parseReason(value: unknown): string | null {
   return trimmed;
 }
 
+function parsePaymentStatus(value: unknown): PaymentStatus {
+  if (value !== "unpaid" && value !== "paid") {
+    throw new InvalidOrderError(
+      "สถานะการชำระเงินต้องเป็น unpaid หรือ paid",
+    );
+  }
+
+  return value;
+}
+
+function parsePaymentMethod(
+  value: unknown,
+  status: PaymentStatus,
+): PaymentMethod | null {
+  if (status === "unpaid") return null;
+
+  if (value !== "cash" && value !== "transfer") {
+    throw new InvalidOrderError(
+      "วิธีจ่ายต้องเป็นเงินสด (cash) หรือโอน (transfer)",
+    );
+  }
+
+  return value;
+}
+
+function parsePaymentAmount(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_PAYMENT_AMOUNT
+  ) {
+    throw new InvalidOrderError(
+      `จำนวนเงินที่รับต้องเป็นจำนวนเต็ม 0–${MAX_PAYMENT_AMOUNT} สตางค์`,
+    );
+  }
+
+  return value;
+}
+
 /** POST /api/orders/:id/transition — เดินสถานะหรือยกเลิก */
 export async function transitionOrder(
   service: SupabaseClient,
@@ -527,6 +624,46 @@ export async function transitionOrder(
   if (error) throw error;
 
   return unwrap(data);
+}
+
+/** POST /api/orders/:id/payment — บันทึกวิธีจ่ายและสถานะการชำระเงิน */
+export async function recordOrderPayment(
+  service: SupabaseClient,
+  orderId: string,
+  body: unknown,
+  actor: OrderActor,
+): Promise<OrderWithPayment> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const record = body as Record<string, unknown>;
+  const version = parseVersion(record.version);
+  const status = parsePaymentStatus(record.status);
+  const method = parsePaymentMethod(record.method, status);
+  const amountReceived = parsePaymentAmount(record.amountReceived);
+  const transferReference =
+    status === "paid"
+      ? optionalText(
+          record.transferReference,
+          "เลขอ้างอิงการโอน",
+          MAX_TRANSFER_REFERENCE_LENGTH,
+        )
+      : null;
+
+  const { data, error } = await service.rpc("record_order_payment", {
+    p_order_id: orderId,
+    p_expected_version: version,
+    p_payment_status: status,
+    p_payment_method: method,
+    p_amount_received: amountReceived,
+    p_transfer_reference: transferReference,
+    p_actor_id: actor.id,
+  });
+
+  if (error) throw error;
+
+  return unwrapPayment(data);
 }
 
 /** DELETE /api/orders/:id — ย้ายใบร่างเข้าถังขยะ (กู้คืนได้) */

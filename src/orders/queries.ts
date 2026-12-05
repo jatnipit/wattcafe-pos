@@ -1,6 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BoardMessage } from "@/src/messages/queries";
+import {
+  type PaymentHistoryEntry,
+  type PaymentInfo,
+  type PaymentMethod,
+  type PaymentStatus,
+  unpaidPayment,
+} from "@/src/orders/payment";
 
 export type BoardOrderItem = {
   id: string;
@@ -193,6 +200,8 @@ export type EditableOrder = {
   items: EditableOrderItem[];
   messages: BoardMessage[];
   history: OrderHistoryEntry[];
+  payment: PaymentInfo;
+  paymentHistory: PaymentHistoryEntry[];
 };
 
 export type MenuChoice = {
@@ -230,6 +239,26 @@ type HistoryRow = {
 type ActorRow = {
   id: string;
   display_name: string;
+};
+
+type PaymentRow = {
+  status: string;
+  method: string | null;
+  paid_at: string | null;
+  amount_received: number | null;
+  transfer_reference: string | null;
+};
+
+type PaymentHistoryRow = {
+  id: string;
+  from_status: string;
+  to_status: string;
+  method: string | null;
+  paid_at: string | null;
+  amount_received: number | null;
+  transfer_reference: string | null;
+  changed_by: string | null;
+  changed_at: string;
 };
 
 type EditItemRow = {
@@ -275,7 +304,13 @@ export async function getOrderForEdit(
 
   const order = orderData as unknown as EditableOrderRow;
 
-  const [itemsResult, messagesResult, historyResult] = await Promise.all([
+  const [
+    itemsResult,
+    messagesResult,
+    historyResult,
+    paymentResult,
+    paymentHistoryResult,
+  ] = await Promise.all([
     client
       .from("order_items")
       .select(
@@ -294,16 +329,38 @@ export async function getOrderForEdit(
       .select("id, from_status, to_status, changed_by, reason, changed_at")
       .eq("order_id", order.id)
       .order("changed_at", { ascending: true }),
+    client
+      .from("payment")
+      .select(
+        "status, method, paid_at, amount_received, transfer_reference",
+      )
+      .eq("order_id", order.id)
+      .maybeSingle(),
+    client
+      .from("payment_history")
+      .select(
+        "id, from_status, to_status, method, paid_at, amount_received, " +
+          "transfer_reference, changed_by, changed_at",
+      )
+      .eq("order_id", order.id)
+      .order("changed_at", { ascending: true }),
   ]);
 
   if (itemsResult.error) throw itemsResult.error;
   if (messagesResult.error) throw messagesResult.error;
   if (historyResult.error) throw historyResult.error;
+  if (paymentResult.error) throw paymentResult.error;
+  if (paymentHistoryResult.error) throw paymentHistoryResult.error;
 
   const historyRows = (historyResult.data ?? []) as unknown as HistoryRow[];
+  const paymentRow = (paymentResult.data ?? null) as unknown as
+    | PaymentRow
+    | null;
+  const paymentHistoryRows = (paymentHistoryResult.data ??
+    []) as unknown as PaymentHistoryRow[];
   const actorIds = [
     ...new Set(
-      historyRows
+      [...historyRows, ...paymentHistoryRows]
         .map((row) => row.changed_by)
         .filter((id): id is string => id !== null),
     ),
@@ -368,6 +425,29 @@ export async function getOrderForEdit(
         ? (actorNames.get(row.changed_by) ?? null)
         : null,
       reason: row.reason,
+      changedAt: row.changed_at,
+    })),
+    payment: paymentRow
+      ? {
+          status: paymentRow.status as PaymentStatus,
+          method: paymentRow.method as PaymentMethod | null,
+          paidAt: paymentRow.paid_at,
+          amountReceived: paymentRow.amount_received,
+          transferReference: paymentRow.transfer_reference,
+        }
+      : unpaidPayment,
+    paymentHistory: paymentHistoryRows.map((row) => ({
+      id: row.id,
+      fromStatus: row.from_status as PaymentStatus,
+      toStatus: row.to_status as PaymentStatus,
+      method: row.method as PaymentMethod | null,
+      paidAt: row.paid_at,
+      amountReceived: row.amount_received,
+      transferReference: row.transfer_reference,
+      changedBy: row.changed_by,
+      changedByName: row.changed_by
+        ? (actorNames.get(row.changed_by) ?? null)
+        : null,
       changedAt: row.changed_at,
     })),
   };
