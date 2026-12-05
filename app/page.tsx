@@ -6,6 +6,7 @@ import { requireViewer } from "@/src/auth/guards";
 import { createServiceClient } from "@/src/db/supabase";
 import { listRecentOrders, type BoardOrder } from "@/src/orders/queries";
 
+import { BoardRealtime } from "./board-realtime";
 import { NewOrderButton } from "./new-order-button";
 
 const timestampFormat = new Intl.DateTimeFormat("th-TH", {
@@ -109,6 +110,8 @@ async function Board() {
           {viewer.role === "super_admin" ? "Super Admin" : "Staff"}
         </p>
       </header>
+
+      <BoardRealtime />
 
       {orders.length === 0 ? (
         <p className="rounded-lg border border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800">

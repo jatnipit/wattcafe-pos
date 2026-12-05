@@ -166,6 +166,16 @@ export type EditableOrderItem = {
   options: string[];
 };
 
+export type OrderHistoryEntry = {
+  id: string;
+  fromStatus: string;
+  toStatus: string;
+  changedBy: string | null;
+  changedByName: string | null;
+  reason: string | null;
+  changedAt: string;
+};
+
 export type EditableOrder = {
   id: string;
   orderNumber: string;
@@ -177,9 +187,13 @@ export type EditableOrder = {
   address: string | null;
   createdAt: string;
   confirmedAt: string | null;
+  deliveredAt: string | null;
+  cancelledAt: string | null;
+  cancelledReason: string | null;
   lastMessageAt: string | null;
   items: EditableOrderItem[];
   messages: BoardMessage[];
+  history: OrderHistoryEntry[];
 };
 
 export type MenuChoice = {
@@ -200,7 +214,24 @@ type EditableOrderRow = {
   address_snapshot: string | null;
   created_at: string;
   confirmed_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+  cancelled_reason: string | null;
   last_message_at: string | null;
+};
+
+type HistoryRow = {
+  id: string;
+  from_status: string;
+  to_status: string;
+  changed_by: string | null;
+  reason: string | null;
+  changed_at: string;
+};
+
+type ActorRow = {
+  id: string;
+  display_name: string;
 };
 
 type EditItemRow = {
@@ -234,7 +265,8 @@ export async function getOrderForEdit(
     .from("orders")
     .select(
       "id, order_number, status, source, version, customer_name, note, " +
-        "address_snapshot, created_at, confirmed_at, last_message_at",
+        "address_snapshot, created_at, confirmed_at, delivered_at, " +
+        "cancelled_at, cancelled_reason, last_message_at",
     )
     .eq("id", orderId)
     .is("deleted_at", null)
@@ -245,7 +277,7 @@ export async function getOrderForEdit(
 
   const order = orderData as unknown as EditableOrderRow;
 
-  const [itemsResult, messagesResult] = await Promise.all([
+  const [itemsResult, messagesResult, historyResult] = await Promise.all([
     client
       .from("order_items")
       .select(
@@ -259,10 +291,40 @@ export async function getOrderForEdit(
       .select("id, order_id, body, sent_at, received_at, sender_line_user_id")
       .eq("order_id", order.id)
       .order("sent_at", { ascending: true }),
+    client
+      .from("order_status_history")
+      .select("id, from_status, to_status, changed_by, reason, changed_at")
+      .eq("order_id", order.id)
+      .order("changed_at", { ascending: true }),
   ]);
 
   if (itemsResult.error) throw itemsResult.error;
   if (messagesResult.error) throw messagesResult.error;
+  if (historyResult.error) throw historyResult.error;
+
+  const historyRows = (historyResult.data ?? []) as unknown as HistoryRow[];
+  const actorIds = [
+    ...new Set(
+      historyRows
+        .map((row) => row.changed_by)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+
+  const actorNames = new Map<string, string>();
+
+  if (actorIds.length > 0) {
+    const { data: actorData, error: actorError } = await client
+      .from("users")
+      .select("id, display_name")
+      .in("id", actorIds);
+
+    if (actorError) throw actorError;
+
+    for (const actor of (actorData ?? []) as unknown as ActorRow[]) {
+      actorNames.set(actor.id, actor.display_name);
+    }
+  }
 
   return {
     id: order.id,
@@ -275,6 +337,9 @@ export async function getOrderForEdit(
     address: order.address_snapshot,
     createdAt: order.created_at,
     confirmedAt: order.confirmed_at,
+    deliveredAt: order.delivered_at,
+    cancelledAt: order.cancelled_at,
+    cancelledReason: order.cancelled_reason,
     lastMessageAt: order.last_message_at,
     items: ((itemsResult.data ?? []) as unknown as EditItemRow[]).map(
       (row) => ({
@@ -297,6 +362,17 @@ export async function getOrderForEdit(
         senderLineUserId: row.sender_line_user_id,
       }),
     ),
+    history: historyRows.map((row) => ({
+      id: row.id,
+      fromStatus: row.from_status,
+      toStatus: row.to_status,
+      changedBy: row.changed_by,
+      changedByName: row.changed_by
+        ? (actorNames.get(row.changed_by) ?? null)
+        : null,
+      reason: row.reason,
+      changedAt: row.changed_at,
+    })),
   };
 }
 

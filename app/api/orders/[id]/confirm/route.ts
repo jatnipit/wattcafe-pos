@@ -39,7 +39,12 @@ export async function POST(
   }
 
   try {
-    const order = await confirmDraftOrder(createServiceClient(), id, body);
+    const order = await confirmDraftOrder(
+      createServiceClient(),
+      id,
+      body,
+      { id: auth.viewer.id, role: auth.viewer.role },
+    );
     return NextResponse.json({ order });
   } catch (error) {
     if (error instanceof InvalidOrderError) {

@@ -18,6 +18,7 @@ import {
 import { isOrderId } from "@/src/orders/service";
 
 import { OrderEditor } from "./order-editor";
+import { OrderActions } from "./order-actions";
 
 export default function OrderPage({ params }: PageProps<"/orders/[id]">) {
   return (
@@ -37,7 +38,7 @@ async function OrderContent({
   // ต้อง defer ไปตอนมี request จริง เพราะ Supabase auth อ่านเวลาปัจจุบัน
   await connection();
 
-  await requireViewer();
+  const viewer = await requireViewer();
 
   const { id } = await params;
   if (!isOrderId(id)) notFound();
@@ -75,19 +76,31 @@ async function OrderContent({
           {order.confirmedAt ? (
             <span>ยืนยันเมื่อ {formatTimestamp(order.confirmedAt)}</span>
           ) : null}
+          {order.deliveredAt ? (
+            <span>ส่งสำเร็จเมื่อ {formatTimestamp(order.deliveredAt)}</span>
+          ) : null}
+          {order.cancelledAt ? (
+            <span>ยกเลิกเมื่อ {formatTimestamp(order.cancelledAt)}</span>
+          ) : null}
         </div>
       </header>
 
       {order.status === "draft" ? (
         <OrderEditor order={order} menus={menus} />
       ) : (
-        <ReadOnlyOrder order={order} />
+        <ReadOnlyOrder order={order} viewerRole={viewer.role} />
       )}
     </>
   );
 }
 
-function ReadOnlyOrder({ order }: { order: EditableOrder }) {
+function ReadOnlyOrder({
+  order,
+  viewerRole,
+}: {
+  order: EditableOrder;
+  viewerRole: "staff" | "super_admin";
+}) {
   const total = order.items.reduce(
     (sum, item) => sum + (item.lineTotal ?? 0),
     0,
@@ -95,6 +108,19 @@ function ReadOnlyOrder({ order }: { order: EditableOrder }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <OrderActions
+        orderId={order.id}
+        status={order.status}
+        version={order.version}
+        viewerRole={viewerRole}
+      />
+
+      {order.cancelledReason ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+          เหตุผลที่ยกเลิก: {order.cancelledReason}
+        </p>
+      ) : null}
+
       {order.customerName || order.address || order.note ? (
         <section className="flex flex-col gap-1 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-800">
           {order.customerName ? (
@@ -177,6 +203,44 @@ function ReadOnlyOrder({ order }: { order: EditableOrder }) {
                 >
                   ส่งเมื่อ {formatTimestamp(message.sentAt)}
                 </time>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {order.history.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+            ประวัติสถานะ
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {order.history.map((entry) => (
+              <li
+                key={entry.id}
+                className="rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-medium">
+                    {orderStatusLabels[entry.fromStatus] ?? entry.fromStatus}
+                    {" → "}
+                    {orderStatusLabels[entry.toStatus] ?? entry.toStatus}
+                  </span>
+                  <time
+                    dateTime={entry.changedAt}
+                    className="text-[11px] text-zinc-400"
+                  >
+                    {formatTimestamp(entry.changedAt)}
+                  </time>
+                </div>
+                <p className="mt-1 text-xs text-zinc-500">
+                  โดย {entry.changedByName ?? "ระบบ"}
+                </p>
+                {entry.reason ? (
+                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                    เหตุผล: {entry.reason}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>

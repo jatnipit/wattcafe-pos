@@ -51,9 +51,30 @@ export type SavedOrder = {
   note: string | null;
   address: string | null;
   confirmedAt: string | null;
+  deliveredAt: string | null;
+  cancelledAt: string | null;
+  cancelledReason: string | null;
   deletedAt: string | null;
   createdAt: string;
 };
+
+/** ผู้ทำที่ API ได้จาก session ไม่ใช่ค่าที่ client ส่งมา */
+export type OrderActor = {
+  id: string;
+  role: string;
+};
+
+/** สถานะที่รับเข้ามาได้; ฐานข้อมูลเป็นผู้ตัดสินว่าเดินจากสถานะปัจจุบันได้หรือไม่ */
+export const ORDER_STATUSES = [
+  "draft",
+  "received",
+  "preparing",
+  "delivering",
+  "delivered",
+  "cancelled",
+] as const;
+
+export type TransitionStatus = (typeof ORDER_STATUSES)[number];
 
 export class InvalidOrderError extends Error {
   constructor(message: string) {
@@ -92,6 +113,29 @@ export class OrderNotDeletedError extends Error {
   }
 }
 
+export class InvalidTransitionError extends Error {
+  constructor(
+    message = "เปลี่ยนสถานะนี้ไม่ได้ ออเดอร์ต้องเดินหน้าทีละขั้นและย้อนกลับไม่ได้",
+  ) {
+    super(message);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+export class OrderTransitionForbiddenError extends Error {
+  constructor(message = "หลังเริ่มส่งแล้ว Staff ยกเลิกไม่ได้ ต้องให้ Super Admin ทำ") {
+    super(message);
+    this.name = "OrderTransitionForbiddenError";
+  }
+}
+
+export class CancelReasonRequiredError extends Error {
+  constructor(message = "การยกเลิกหลังเริ่มส่งต้องระบุเหตุผล") {
+    super(message);
+    this.name = "CancelReasonRequiredError";
+  }
+}
+
 type RawOrder = {
   id: string;
   order_number: string;
@@ -102,6 +146,9 @@ type RawOrder = {
   note: string | null;
   address_snapshot: string | null;
   confirmed_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+  cancelled_reason: string | null;
   deleted_at: string | null;
   created_at: string;
 };
@@ -122,6 +169,9 @@ function mapOrder(raw: RawOrder): SavedOrder {
     note: raw.note,
     address: raw.address_snapshot,
     confirmedAt: raw.confirmed_at,
+    deliveredAt: raw.delivered_at,
+    cancelledAt: raw.cancelled_at,
+    cancelledReason: raw.cancelled_reason,
     deletedAt: raw.deleted_at,
     createdAt: raw.created_at,
   };
@@ -332,6 +382,15 @@ function unwrap(
   if (result.outcome === "not_draft") {
     throw new OrderNotDraftError(notDraftMessage);
   }
+  if (result.outcome === "invalid_transition") {
+    throw new InvalidTransitionError();
+  }
+  if (result.outcome === "forbidden") {
+    throw new OrderTransitionForbiddenError();
+  }
+  if (result.outcome === "reason_required") {
+    throw new CancelReasonRequiredError();
+  }
   if (result.outcome !== "ok" || !result.order) {
     throw new Error("คำตอบจากฐานข้อมูลไม่ถูกต้อง");
   }
@@ -398,6 +457,7 @@ export async function confirmDraftOrder(
   service: SupabaseClient,
   orderId: string,
   body: unknown,
+  actor: OrderActor,
 ): Promise<SavedOrder> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new InvalidOrderError("body ต้องเป็น object");
@@ -408,6 +468,68 @@ export async function confirmDraftOrder(
   const { data, error } = await service.rpc("confirm_draft_order", {
     p_order_id: orderId,
     p_expected_version: version,
+    p_actor_id: actor.id,
+  });
+
+  if (error) throw error;
+
+  return unwrap(data);
+}
+
+function parseTransitionStatus(value: unknown): TransitionStatus {
+  if (
+    typeof value !== "string" ||
+    !ORDER_STATUSES.includes(value as TransitionStatus)
+  ) {
+    throw new InvalidOrderError(
+      "สถานะปลายทางต้องเป็นสถานะของออเดอร์ที่รู้จัก",
+    );
+  }
+
+  return value as TransitionStatus;
+}
+
+function parseReason(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+
+  if (typeof value !== "string") {
+    throw new InvalidOrderError("เหตุผลต้องเป็นข้อความ");
+  }
+
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > MAX_NOTE_LENGTH) {
+    throw new InvalidOrderError(
+      `เหตุผลยาวเกิน ${MAX_NOTE_LENGTH} ตัวอักษร`,
+    );
+  }
+
+  return trimmed;
+}
+
+/** POST /api/orders/:id/transition — เดินสถานะหรือยกเลิก */
+export async function transitionOrder(
+  service: SupabaseClient,
+  orderId: string,
+  body: unknown,
+  actor: OrderActor,
+): Promise<SavedOrder> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new InvalidOrderError("body ต้องเป็น object");
+  }
+
+  const record = body as Record<string, unknown>;
+  const version = parseVersion(record.version);
+  const toStatus = parseTransitionStatus(record.status);
+  const reason = parseReason(record.reason);
+
+  const { data, error } = await service.rpc("transition_order_status", {
+    p_order_id: orderId,
+    p_expected_version: version,
+    p_to_status: toStatus,
+    p_actor_id: actor.id,
+    p_actor_role: actor.role,
+    p_reason: reason,
   });
 
   if (error) throw error;
