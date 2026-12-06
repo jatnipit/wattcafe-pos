@@ -12,6 +12,7 @@
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "auth:grant-super-admin": "node --env-file-if-exists=.env.local scripts/grant-super-admin.mjs",
+    "purge:dry-run": "node --env-file-if-exists=.env.local scripts/purge-dry-run.mjs",
     "test": "supabase start && supabase db reset --local && vitest run",
     "test:watch": "vitest",
     "dev:vinext": "vite dev --port 3001",

@@ -9,6 +9,14 @@ export type WebhookHandlerDeps = {
   store: MessageStore;
   /** เรียกครั้งเดียวต่อ webhook หลังตรวจลายเซ็นแล้ว */
   loadDictionary: () => Promise<MatchDictionary>;
+  /**
+   * รอบล้างข้อมูลรายวัน (ADR-0007)
+   *
+   * เรียกหลังประมวลผลข้อความสำเร็จและเมื่อมีข้อความเข้ามาจริงเท่านั้น
+   * ฟังก์ชันฐานข้อมูลจะข้ามเองถ้าวันนี้ล้างไปแล้ว
+   * ถ้าล้างล้มเหลว ต้องไม่ทำให้ webhook ล้ม เพราะข้อความถูกบันทึกแล้ว
+   */
+  runPurge?: () => Promise<unknown>;
 };
 
 export type WebhookSummary = {
@@ -67,6 +75,18 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
         for (const event of payload.events) {
           const outcome: IntakeOutcome = await intakeEvent(event, intakeDeps);
           summary[outcome] += 1;
+        }
+
+        // มีข้อความเข้ามาจริง (ใหม่หรือซ้ำ) = ถึงคิวล้างของวันนี้ถ้ายังไม่เคยล้าง
+        const sawMessage = summary.recorded + summary.duplicate > 0;
+
+        if (sawMessage && deps.runPurge) {
+          try {
+            await deps.runPurge();
+          } catch (error) {
+            // ข้อความถูกบันทึกแล้ว การล้างพลาดไม่ควรทำให้ LINE ส่งซ้ำทั้งชุด
+            console.error("daily purge failed", error);
+          }
         }
       }
     } catch (error) {

@@ -3,6 +3,7 @@ import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { requireEnv } from "@/src/env";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
+import { runDailyPurge } from "@/src/orders/purge";
 
 /**
  * POST /api/line/webhook
@@ -20,6 +21,7 @@ export async function POST(request: Request): Promise<Response> {
       channelSecret: requireEnv("LINE_CHANNEL_SECRET"),
       store: createSupabaseMessageStore(client),
       loadDictionary: () => loadMatchDictionary(client),
+      runPurge: () => runDailyPurge(client),
     });
 
     return await handler(request);

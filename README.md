@@ -42,6 +42,7 @@ npm run dev
 | `npm test` | สตาร์ท Supabase local, reset ฐานข้อมูล, รันเทสต์ทั้งหมด |
 | `npm run test:watch` | รันเทสต์แบบเฝ้าไฟล์ (ต้องมี Supabase รันอยู่) |
 | `npm run db:reset` | ล้างฐานข้อมูลแล้วรัน migration + seed ใหม่ |
+| `npm run purge:dry-run` | ดูจำนวนแถวที่รอบล้างรายวันจะลบ แยกตามหมวด (ไม่ลบจริง) |
 | `npm run typecheck` | ตรวจ TypeScript |
 | `npm run lint` | ตรวจ ESLint |
 | `npm run build` | build สำหรับ production |

@@ -6,6 +6,12 @@
 - ค่าใช้จ่าย 0 บาท (R2 free 10 GB + GitHub Free 2,000 Actions minutes/เดือน สำหรับ private repo)
 - ทำครั้งเดียว แล้ว workflow จะรันเองทุกวัน
 
+> **Supabase Free ไม่มี backup อัตโนมัติ** — ถ้าไม่ตั้ง workflow นี้ ฐานข้อมูลจะไม่มีจุดกู้คืนเลย
+> workflow นี้จึงเป็น backup ชุดหลักเพียงชุดเดียว ต้องพิสูจน์ว่า restore ได้จริงตามข้อ 6.3
+>
+> การล้างข้อมูลรายวัน (ข้อความดิบ 45 วัน, ออเดอร์ 1 ปี) เป็นคนละเรื่องกับ backup
+> รอบล้างทำงานใน webhook แรกของวันตาม ADR-0007 และดูจำนวนก่อนลบได้ด้วย `npm run purge:dry-run`
+
 > เอกสารนี้ไม่มีค่าจริงใด ๆ ห้ามพิมพ์ token, รหัสผ่าน, หรือ key ลงในไฟล์นี้หรือไฟล์ใน repo
 > ค่าจริงใส่ใน GitHub UI เท่านั้น
 
@@ -346,6 +352,7 @@ psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f data.sql
 - ห้ามให้ `public.users` มี FK ไป `auth.users(id)` — auth ไม่ได้ถูก dump ดังนั้น `data.sql` จะ import ไม่ผ่าน ใช้คอลัมน์ `supabase_user_id` เป็น uuid เปล่าแล้วผูกด้วย SQL ด้านบน
 - ต้องทดสอบ restore ลงโปรเจกต์ชั่วคราวทุก 3 เดือน
 - ถ้า private key หาย backup จะอ่านไม่ได้อีก — เก็บสำรองไว้ 2 ที่ที่แยกจากกัน
+- Supabase Free ไม่มี backup อัตโนมัติ repo นี้จึงเป็นจุดกู้คืนชุดเดียว และไฟล์จะหายตาม R2 lifecycle เมื่อครบ 90 วัน
 ````
 
 - [x] ตรวจว่า markdown ของ README ไม่มี code fence ซ้อนกันจนพัง (เปิดดู preview บน GitHub)

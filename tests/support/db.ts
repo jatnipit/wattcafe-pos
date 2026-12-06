@@ -19,6 +19,7 @@ export function createTestSql(): TestSql {
 export async function resetData(sql: TestSql): Promise<void> {
   await sql`
     truncate table
+      public.purge_runs,
       public.payment_history,
       public.payment,
       public.order_items,
