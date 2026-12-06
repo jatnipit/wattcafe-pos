@@ -99,7 +99,7 @@ async function ReportContent({
               ถังขยะ
             </Link>
             <form action="/auth/logout" method="post">
-              <button type="submit" className="underline">
+              <button suppressHydrationWarning type="submit" className="underline">
                 ออกจากระบบ
               </button>
             </form>
@@ -137,6 +137,7 @@ async function ReportContent({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">วันที่ (Asia/Bangkok)</span>
           <input
+            suppressHydrationWarning
             type="date"
             name="date"
             defaultValue={date}
@@ -147,6 +148,7 @@ async function ReportContent({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">สถานะ</span>
           <select
+            suppressHydrationWarning
             name="status"
             defaultValue={status ?? ""}
             className={inputClass}
@@ -161,6 +163,7 @@ async function ReportContent({
         </label>
 
         <button
+          suppressHydrationWarning
           type="submit"
           className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300"
         >

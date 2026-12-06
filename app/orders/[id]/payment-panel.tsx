@@ -171,6 +171,7 @@ export function PaymentPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">สถานะการชำระ</span>
           <select
+            suppressHydrationWarning
             value={status}
             onChange={(event) =>
               setStatus(event.target.value as PaymentStatus)
@@ -185,6 +186,7 @@ export function PaymentPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">วิธีจ่าย</span>
           <select
+            suppressHydrationWarning
             value={method}
             onChange={(event) =>
               setMethod(event.target.value as PaymentMethod)
@@ -200,6 +202,7 @@ export function PaymentPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">จำนวนเงินที่รับ (บาท)</span>
           <input
+            suppressHydrationWarning
             inputMode="decimal"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
@@ -212,6 +215,7 @@ export function PaymentPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">เลขอ้างอิงการโอน</span>
           <input
+            suppressHydrationWarning
             value={reference}
             onChange={(event) => setReference(event.target.value)}
             disabled={status !== "paid"}
@@ -247,6 +251,7 @@ export function PaymentPanel({
 
       <div>
         <button
+          suppressHydrationWarning
           type="button"
           onClick={() => void handleSave()}
           disabled={busy}

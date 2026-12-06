@@ -70,7 +70,7 @@ async function AdminContent({
               กลับไปกระดาน
             </Link>
             <form action="/auth/logout" method="post">
-              <button type="submit" className="underline">
+              <button suppressHydrationWarning type="submit" className="underline">
                 ออกจากระบบ
               </button>
             </form>
@@ -105,6 +105,7 @@ async function AdminContent({
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">อีเมล Google</span>
             <input
+              suppressHydrationWarning
               name="email"
               type="email"
               required
@@ -115,6 +116,7 @@ async function AdminContent({
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">ชื่อที่แสดงบนกระดาน</span>
             <input
+              suppressHydrationWarning
               name="displayName"
               type="text"
               required
@@ -123,6 +125,7 @@ async function AdminContent({
             />
           </label>
           <button
+            suppressHydrationWarning
             type="submit"
             className="self-start rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300"
           >
@@ -192,6 +195,7 @@ function UserCard({ user, isSelf }: { user: AppUser; isSelf: boolean }) {
           <input type="hidden" name="userId" value={user.id} />
           <input type="hidden" name="status" value={nextStatus} />
           <button
+            suppressHydrationWarning
             type="submit"
             disabled={isSelf && nextStatus === "suspended"}
             className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-900"

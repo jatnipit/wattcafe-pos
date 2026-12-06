@@ -55,7 +55,7 @@ async function MenuAdminContent() {
               กลับไปกระดาน
             </Link>
             <form action="/auth/logout" method="post">
-              <button type="submit" className="underline">
+              <button suppressHydrationWarning type="submit" className="underline">
                 ออกจากระบบ
               </button>
             </form>

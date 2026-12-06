@@ -118,6 +118,7 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
       <div className="flex flex-wrap gap-3">
         {advance ? (
           <button
+            suppressHydrationWarning
             type="button"
             onClick={() => void send(advance.status)}
             disabled={busy !== null}
@@ -129,6 +130,7 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
 
         {showCancel ? (
           <button
+            suppressHydrationWarning
             type="button"
             onClick={handleCancel}
             disabled={busy !== null}

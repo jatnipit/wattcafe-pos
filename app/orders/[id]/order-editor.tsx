@@ -261,6 +261,7 @@ export function OrderEditor({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">ชื่อลูกค้า</span>
           <input
+            suppressHydrationWarning
             value={customerName}
             onChange={(event) => setCustomerName(event.target.value)}
             maxLength={120}
@@ -272,6 +273,7 @@ export function OrderEditor({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">หมายเหตุ</span>
           <textarea
+            suppressHydrationWarning
             value={note}
             onChange={(event) => setNote(event.target.value)}
             maxLength={500}
@@ -318,6 +320,7 @@ export function OrderEditor({
             รายการ ({items.length})
           </h2>
           <button
+            suppressHydrationWarning
             type="button"
             onClick={addItem}
             className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
@@ -343,6 +346,7 @@ export function OrderEditor({
                     รายการที่ {index + 1}
                   </span>
                   <button
+                    suppressHydrationWarning
                     type="button"
                     onClick={() => removeItem(item.key)}
                     className="text-xs text-red-600 hover:underline dark:text-red-400"
@@ -354,6 +358,7 @@ export function OrderEditor({
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="font-medium">เมนูจากแคตตาล็อก</span>
                   <select
+                    suppressHydrationWarning
                     value={item.menuId ?? ""}
                     onChange={(event) =>
                       handleMenuChange(item.key, event.target.value)
@@ -377,6 +382,7 @@ export function OrderEditor({
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="font-medium">ชื่อรายการ</span>
                   <input
+                    suppressHydrationWarning
                     value={item.name}
                     onChange={(event) =>
                       updateItem(item.key, {
@@ -394,6 +400,7 @@ export function OrderEditor({
                   <label className="flex flex-col gap-1 text-sm">
                     <span className="font-medium">จำนวน</span>
                     <input
+                      suppressHydrationWarning
                       type="number"
                       min={1}
                       max={99}
@@ -413,6 +420,7 @@ export function OrderEditor({
                   <label className="flex flex-col gap-1 text-sm">
                     <span className="font-medium">ราคาต่อหน่วย (บาท)</span>
                     <input
+                      suppressHydrationWarning
                       inputMode="decimal"
                       value={item.price}
                       onChange={(event) =>
@@ -427,6 +435,7 @@ export function OrderEditor({
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="font-medium">ตัวเลือก</span>
                   <input
+                    suppressHydrationWarning
                     value={item.options}
                     onChange={(event) =>
                       updateItem(item.key, { options: event.target.value })
@@ -470,6 +479,7 @@ export function OrderEditor({
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <button
+          suppressHydrationWarning
           type="button"
           onClick={handleSave}
           disabled={busy !== null}
@@ -479,6 +489,7 @@ export function OrderEditor({
         </button>
 
         <button
+          suppressHydrationWarning
           type="button"
           onClick={handleConfirm}
           disabled={busy !== null}
@@ -488,6 +499,7 @@ export function OrderEditor({
         </button>
 
         <button
+          suppressHydrationWarning
           type="button"
           onClick={handleDelete}
           disabled={busy !== null}

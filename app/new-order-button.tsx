@@ -43,6 +43,7 @@ export function NewOrderButton() {
   return (
     <div className="flex flex-col items-end gap-1">
       <button
+        suppressHydrationWarning
         type="button"
         onClick={createOrder}
         disabled={busy}

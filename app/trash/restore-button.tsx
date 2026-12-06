@@ -41,6 +41,7 @@ export function RestoreButton({ orderId }: { orderId: string }) {
   return (
     <div className="flex flex-col items-end gap-1">
       <button
+        suppressHydrationWarning
         type="button"
         onClick={restore}
         disabled={busy}

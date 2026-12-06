@@ -31,6 +31,7 @@ export default function UnauthorizedPage() {
 
         <form action="/auth/logout" method="post">
           <button
+            suppressHydrationWarning
             type="submit"
             className="w-full rounded-lg px-4 py-3 text-center text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
           >
