@@ -136,7 +136,7 @@ Status: ready-for-agent
 | `POST /api/orders/:id/restore` | Staff | กู้คืนจากถังขยะ |
 | `GET /api/orders/trash` | Staff | ออเดอร์ในถังขยะและเวลาที่จะถูกล้าง |
 | `GET/POST/PATCH/DELETE /api/menus`, `/api/option-groups`, `/api/option-values`, `/api/priced-terms` | Super Admin | จัดการข้อมูลหลัก |
-| `GET /api/reports/daily?date=` | Staff | ยอดขายและรายการของวัน |
+| `GET /api/reports/daily?date=&status=` | Staff | ยอดขายตามวันชำระและรายการของวันที่สั่ง พร้อมกรองสถานะ |
 
 ความหมายของ error: `401` ไม่ได้ล็อกอิน, `403` ไม่มีสิทธิ์, `404` ไม่พบ, `409` version ไม่ตรงหรือ transition ไม่ได้รับอนุญาต, `422` ข้อมูลไม่ถูกต้อง
 
