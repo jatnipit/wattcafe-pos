@@ -17,6 +17,21 @@ import type {
   PaymentMethod,
   PaymentStatus,
 } from "@/src/orders/payment";
+import {
+  buttonPrimary,
+  card,
+  choiceCard,
+  fieldLabel,
+  h2,
+  h3,
+  input,
+  meta,
+  metaSoft,
+  noticeDanger,
+  noticeSuccess,
+  noticeWarning,
+  paymentStatusBadgeClass,
+} from "@/src/ui/styles";
 
 type Props = {
   orderId: string;
@@ -32,8 +47,8 @@ type ApiResponse = {
   error?: { code?: string; message?: string };
 };
 
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:disabled:bg-zinc-800";
+const paymentStatusOptions: PaymentStatus[] = ["unpaid", "paid"];
+const paymentMethodOptions: PaymentMethod[] = ["cash", "transfer"];
 
 export function PaymentPanel({
   orderId,
@@ -112,187 +127,176 @@ export function PaymentPanel({
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+    <section className={`${card} flex flex-col gap-5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-          การชำระเงิน
-        </h2>
-        <span
-          className={
-            current.status === "paid"
-              ? "rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200"
-              : "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
-          }
-        >
+        <h2 className={h2}>การชำระเงิน</h2>
+        <span className={paymentStatusBadgeClass(current.status)}>
           {paymentStatusLabels[current.status] ?? current.status}
         </span>
       </div>
 
       {current.status === "paid" ? (
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+        <dl className="grid gap-3 rounded-lg bg-surface-muted px-4 py-3 text-base sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-zinc-500">วิธีจ่าย</dt>
-            <dd>
+            <dt className="text-sm text-ink-muted">วิธีจ่าย</dt>
+            <dd className="font-medium text-ink">
               {current.method
                 ? (paymentMethodLabels[current.method] ?? current.method)
                 : "—"}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500">ชำระเมื่อ</dt>
-            <dd>
+            <dt className="text-sm text-ink-muted">ชำระเมื่อ</dt>
+            <dd className="font-medium text-ink">
               {current.paidAt ? formatTimestamp(current.paidAt) : "—"}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500">จำนวนเงินที่รับ</dt>
-            <dd>
+            <dt className="text-sm text-ink-muted">จำนวนเงินที่รับ</dt>
+            <dd className="font-medium text-ink">
               {current.amountReceived === null
                 ? "ไม่ได้บันทึก"
                 : formatMoney(current.amountReceived)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500">เลขอ้างอิงการโอน</dt>
-            <dd>{current.transferReference ?? "—"}</dd>
+            <dt className="text-sm text-ink-muted">เลขอ้างอิงการโอน</dt>
+            <dd className="font-medium text-ink">
+              {current.transferReference ?? "—"}
+            </dd>
           </div>
         </dl>
       ) : (
-        <p className="text-sm text-zinc-500">ยังไม่บันทึกการชำระเงิน</p>
+        <p className={meta}>ยังไม่บันทึกการชำระเงิน</p>
       )}
 
       {orderStatus === "cancelled" ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className={noticeWarning}>
           ออเดอร์นี้ถูกยกเลิกแล้ว แม้บันทึกว่าชำระแล้วก็จะไม่ถูกนับเป็นยอดขาย
         </p>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">สถานะการชำระ</span>
-          <select
-            suppressHydrationWarning
-            value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as PaymentStatus)
-            }
-            className={inputClass}
-          >
-            <option value="unpaid">ยังไม่ชำระ</option>
-            <option value="paid">ชำระแล้ว</option>
-          </select>
-        </label>
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${fieldLabel} mb-1`}>สถานะการชำระ</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {paymentStatusOptions.map((value) => (
+            <label key={value} className={choiceCard}>
+              <input
+                suppressHydrationWarning
+                type="radio"
+                name="payment-status"
+                value={value}
+                checked={status === value}
+                onChange={() => setStatus(value)}
+                className="sr-only"
+              />
+              {paymentStatusLabels[value] ?? value}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">วิธีจ่าย</span>
-          <select
-            suppressHydrationWarning
-            value={method}
-            onChange={(event) =>
-              setMethod(event.target.value as PaymentMethod)
-            }
-            disabled={status !== "paid"}
-            className={inputClass}
-          >
-            <option value="cash">เงินสด</option>
-            <option value="transfer">โอน</option>
-          </select>
-        </label>
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${fieldLabel} mb-1`}>วิธีจ่าย</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {paymentMethodOptions.map((value) => (
+            <label key={value} className={choiceCard}>
+              <input
+                suppressHydrationWarning
+                type="radio"
+                name="payment-method"
+                value={value}
+                checked={method === value}
+                onChange={() => setMethod(value)}
+                disabled={status !== "paid"}
+                className="sr-only"
+              />
+              {paymentMethodLabels[value] ?? value}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">จำนวนเงินที่รับ (บาท)</span>
-          <input
-            suppressHydrationWarning
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            disabled={status !== "paid"}
-            placeholder="ไม่บังคับ"
-            className={inputClass}
-          />
-        </label>
+      <label className="flex flex-col gap-1.5">
+        <span className={fieldLabel}>จำนวนเงินที่รับ (บาท)</span>
+        <input
+          suppressHydrationWarning
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          disabled={status !== "paid"}
+          placeholder="ไม่บังคับ"
+          className={input}
+        />
+      </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">เลขอ้างอิงการโอน</span>
-          <input
-            suppressHydrationWarning
-            value={reference}
-            onChange={(event) => setReference(event.target.value)}
-            disabled={status !== "paid"}
-            maxLength={120}
-            placeholder="ไม่บังคับ"
-            className={inputClass}
-          />
-        </label>
-      </div>
+      <label className="flex flex-col gap-1.5">
+        <span className={fieldLabel}>เลขอ้างอิงการโอน</span>
+        <input
+          suppressHydrationWarning
+          value={reference}
+          onChange={(event) => setReference(event.target.value)}
+          disabled={status !== "paid"}
+          maxLength={120}
+          placeholder="ไม่บังคับ"
+          className={input}
+        />
+      </label>
 
-      <p className="text-xs text-zinc-500">
+      <p className={metaSoft}>
         ระบบไม่คำนวณเงินทอน ไม่รองรับการจ่ายบางส่วน และไม่มีการคืนเงิน
         เวลาที่ชำระถูกบันทึกโดยเซิร์ฟเวอร์เมื่อเปลี่ยนเป็นชำระแล้วครั้งแรก
       </p>
 
       {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-        >
+        <p role="alert" className={noticeDanger}>
           {error}
         </p>
       ) : null}
 
       {notice ? (
-        <p
-          role="status"
-          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
-        >
+        <p role="status" className={noticeSuccess}>
           {notice}
         </p>
       ) : null}
 
-      <div>
-        <button
-          suppressHydrationWarning
-          type="button"
-          onClick={() => void handleSave()}
-          disabled={busy}
-          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300"
-        >
-          {busy ? "กำลังบันทึก..." : "บันทึกการชำระเงิน"}
-        </button>
-      </div>
+      <button
+        suppressHydrationWarning
+        type="button"
+        onClick={() => void handleSave()}
+        disabled={busy}
+        className={`${buttonPrimary} w-full`}
+      >
+        {busy ? "กำลังบันทึก..." : "บันทึกการชำระเงิน"}
+      </button>
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-          ประวัติการชำระเงิน
-        </h3>
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <h3 className={h3}>ประวัติการชำระเงิน</h3>
 
         {history.length === 0 ? (
-          <p className="text-sm text-zinc-500">ยังไม่มีประวัติ</p>
+          <p className={meta}>ยังไม่มีประวัติ</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {history.map((entry) => (
               <li
                 key={entry.id}
-                className="rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800"
+                className="rounded-lg border border-line px-3 py-2 text-base"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-medium">
+                  <span className="font-medium text-ink">
                     {paymentStatusLabels[entry.fromStatus] ?? entry.fromStatus}
                     {" → "}
                     {paymentStatusLabels[entry.toStatus] ?? entry.toStatus}
                   </span>
-                  <time
-                    dateTime={entry.changedAt}
-                    className="text-[11px] text-zinc-400"
-                  >
+                  <time dateTime={entry.changedAt} className={meta}>
                     {formatTimestamp(entry.changedAt)}
                   </time>
                 </div>
-                <p className="mt-1 text-xs text-zinc-500">
+                <p className={`${meta} mt-1`}>
                   โดย {entry.changedByName ?? "ระบบ"}
                 </p>
                 {entry.method ? (
-                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                  <p className="mt-1 text-base text-ink">
                     วิธีจ่าย:{" "}
                     {paymentMethodLabels[entry.method] ?? entry.method}
                     {entry.amountReceived === null

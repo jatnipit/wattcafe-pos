@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { buttonPrimary } from "@/src/ui/styles";
+
 type CreateResponse = {
   order?: { id?: string };
   error?: { message?: string };
@@ -41,18 +43,20 @@ export function NewOrderButton() {
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
       <button
         suppressHydrationWarning
         type="button"
         onClick={createOrder}
         disabled={busy}
-        className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        className={`${buttonPrimary} w-full sm:w-auto`}
       >
         {busy ? "กำลังสร้าง..." : "+ สร้างออเดอร์เอง"}
       </button>
       {error ? (
-        <span className="text-xs text-red-600 dark:text-red-400">{error}</span>
+        <span className="text-sm text-danger" role="alert">
+          {error}
+        </span>
       ) : null}
     </div>
   );

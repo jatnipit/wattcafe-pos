@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { buttonSecondary } from "@/src/ui/styles";
+
 type RestoreResponse = {
   order?: { id?: string };
   error?: { message?: string };
@@ -39,18 +41,20 @@ export function RestoreButton({ orderId }: { orderId: string }) {
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="flex flex-col gap-1">
       <button
         suppressHydrationWarning
         type="button"
         onClick={restore}
         disabled={busy}
-        className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        className={`${buttonSecondary} w-full`}
       >
         {busy ? "กำลังกู้คืน..." : "กู้คืน"}
       </button>
       {error ? (
-        <span className="text-xs text-red-600 dark:text-red-400">{error}</span>
+        <span className="text-sm text-danger" role="alert">
+          {error}
+        </span>
       ) : null}
     </div>
   );

@@ -3,6 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import {
+  buttonDanger,
+  buttonPrimary,
+  card,
+  h2,
+  noticeDanger,
+  noticeInfo,
+} from "@/src/ui/styles";
+
 type Props = {
   orderId: string;
   status: string;
@@ -101,7 +110,7 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
 
   if (!advance && !showCancel) {
     return (
-      <p className="rounded-lg border border-zinc-200 px-4 py-3 text-sm text-zinc-500 dark:border-zinc-800">
+      <p className={noticeInfo}>
         {status === "delivered"
           ? "ออเดอร์นี้ส่งสำเร็จแล้ว เปลี่ยนสถานะต่อไม่ได้"
           : "ออเดอร์นี้ถูกยกเลิกแล้ว เปลี่ยนสถานะต่อไม่ได้"}
@@ -110,19 +119,17 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-      <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-        จัดการสถานะ
-      </h2>
+    <section className={`${card} flex flex-col gap-4`}>
+      <h2 className={h2}>จัดการสถานะ</h2>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {advance ? (
           <button
             suppressHydrationWarning
             type="button"
             onClick={() => void send(advance.status)}
             disabled={busy !== null}
-            className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300"
+            className={`${buttonPrimary} w-full sm:w-auto`}
           >
             {busy === advance.status ? advance.busyLabel : advance.label}
           </button>
@@ -134,7 +141,7 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
             type="button"
             onClick={handleCancel}
             disabled={busy !== null}
-            className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+            className={`${buttonDanger} w-full sm:w-auto`}
           >
             {busy === "cancelled" ? "กำลังยกเลิก..." : "ยกเลิกออเดอร์"}
           </button>
@@ -142,10 +149,7 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
       </div>
 
       {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-        >
+        <p role="alert" className={noticeDanger}>
           {error}
         </p>
       ) : null}

@@ -11,6 +11,20 @@ import type {
   AdminPricedTerm,
   MenuAdminData,
 } from "@/src/menus/admin";
+import {
+  buttonDangerCompact,
+  buttonPrimary,
+  buttonSecondaryCompact,
+  card,
+  checkbox,
+  emptyState,
+  fieldLabel,
+  h2,
+  input,
+  meta,
+  metaSoft,
+  noticeDanger,
+} from "@/src/ui/styles";
 
 type Requester = (
   method: string,
@@ -23,16 +37,8 @@ type Shared = {
   busy: boolean;
 };
 
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
-const smallInputClass =
-  "rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900";
-const primaryButtonClass =
-  "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300";
-const secondaryButtonClass =
-  "rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900";
-const dangerButtonClass =
-  "rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950";
+const chipClass =
+  "flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-sm text-brand-ink";
 
 function text(form: FormData, name: string): string {
   return String(form.get(name) ?? "").trim();
@@ -87,25 +93,18 @@ export function MenuAdmin({ data }: { data: MenuAdminData }) {
   return (
     <div className="flex flex-col gap-10">
       {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-        >
+        <p role="alert" className={noticeDanger}>
           {error}
         </p>
       ) : null}
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-          เมนู ({data.menus.length})
-        </h2>
+        <h2 className={h2}>เมนู ({data.menus.length})</h2>
 
         <AddMenuForm request={request} busy={busy} />
 
         {data.menus.length === 0 ? (
-          <p className="rounded-lg border border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800">
-            ยังไม่มีเมนู
-          </p>
+          <p className={emptyState}>ยังไม่มีเมนู</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {data.menus.map((menu) => (
@@ -122,16 +121,12 @@ export function MenuAdmin({ data }: { data: MenuAdminData }) {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-          กลุ่มตัวเลือก ({data.optionGroups.length})
-        </h2>
+        <h2 className={h2}>กลุ่มตัวเลือก ({data.optionGroups.length})</h2>
 
         <AddGroupForm request={request} busy={busy} />
 
         {data.optionGroups.length === 0 ? (
-          <p className="rounded-lg border border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800">
-            ยังไม่มีกลุ่มตัวเลือก
-          </p>
+          <p className={emptyState}>ยังไม่มีกลุ่มตัวเลือก</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {data.optionGroups.map((group) => (
@@ -168,33 +163,39 @@ function AddMenuForm({ request, busy }: Shared) {
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-    >
-      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-50">
-        เพิ่มเมนูใหม่
-      </p>
-      <div className="grid gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ชื่อเมนู</span>
-          <input suppressHydrationWarning name="name" required maxLength={80} className={inputClass} />
+    <form onSubmit={submit} className={`${card} flex flex-col gap-4`}>
+      <p className="text-base font-semibold text-ink">เพิ่มเมนูใหม่</p>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อเมนู</span>
+          <input
+            suppressHydrationWarning
+            name="name"
+            required
+            maxLength={80}
+            className={input}
+          />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ราคา (บาท)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ราคา (บาท)</span>
           <input
             suppressHydrationWarning
             name="price"
             inputMode="decimal"
             placeholder="0"
-            className={inputClass}
+            className={input}
           />
         </label>
-        <button suppressHydrationWarning type="submit" disabled={busy} className={primaryButtonClass}>
+        <button
+          suppressHydrationWarning
+          type="submit"
+          disabled={busy}
+          className={buttonPrimary}
+        >
           เพิ่มเมนู
         </button>
       </div>
-      <p className="text-xs text-zinc-500">
+      <p className={metaSoft}>
         ระบบจะสร้างคำเรียกจากชื่อเมนูให้อัตโนมัติ และข้อความถัดไปจะจับได้ทันที
       </p>
     </form>
@@ -260,58 +261,59 @@ function MenuCard({
   }
 
   return (
-    <li className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white px-4 py-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+    <li className={`${card} flex flex-col gap-5`}>
       <form
         key={`${menu.id}-${menu.name}-${menu.basePrice}-${menu.isAvailable}`}
         onSubmit={save}
-        className="grid gap-3 sm:grid-cols-[2fr_1fr_auto_auto] sm:items-end"
+        className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] lg:items-end"
       >
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ชื่อเมนู</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อเมนู</span>
           <input
             suppressHydrationWarning
             name="name"
             defaultValue={menu.name}
             required
             maxLength={80}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ราคา (บาท)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ราคา (บาท)</span>
           <input
             suppressHydrationWarning
             name="price"
             defaultValue={formatSatangInput(menu.basePrice)}
             inputMode="decimal"
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex items-center gap-2 pb-2 text-sm">
+        <label className="flex items-center gap-2.5 text-base text-ink lg:pb-3">
           <input
             suppressHydrationWarning
             type="checkbox"
             name="isAvailable"
             defaultChecked={menu.isAvailable}
+            className={checkbox}
           />
           <span>เปิดขาย</span>
         </label>
-        <button suppressHydrationWarning type="submit" disabled={busy} className={secondaryButtonClass}>
+        <button
+          suppressHydrationWarning
+          type="submit"
+          disabled={busy}
+          className={buttonSecondaryCompact}
+        >
           บันทึก
         </button>
       </form>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col gap-4 border-t border-line pt-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex flex-col gap-2">
-          <p className="text-xs font-medium text-zinc-500">
-            คำเรียกของเมนูนี้
-          </p>
+          <p className="text-sm font-medium text-ink">คำเรียกของเมนูนี้</p>
           <ul className="flex flex-wrap gap-2">
             {menu.terms.map((term) => (
-              <li
-                key={term.id}
-                className="flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-900"
-              >
+              <li key={term.id} className={chipClass}>
                 <span>{term.term}</span>
                 <button
                   suppressHydrationWarning
@@ -319,27 +321,30 @@ function MenuCard({
                   onClick={() => removeTerm(term)}
                   disabled={busy}
                   aria-label={`ลบคำเรียก ${term.term}`}
-                  className="text-zinc-500 hover:text-red-600 disabled:opacity-40"
+                  className="px-2 text-lg leading-none text-brand-ink hover:text-danger disabled:opacity-40"
                 >
                   ×
                 </button>
               </li>
             ))}
           </ul>
-          <form onSubmit={addTerm} className="flex items-center gap-2">
+          <form
+            onSubmit={addTerm}
+            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          >
             <input
               suppressHydrationWarning
               name="term"
               required
               maxLength={80}
               placeholder="เพิ่มคำเรียก"
-              className={smallInputClass}
+              className={`${input} sm:max-w-60`}
             />
             <button
               suppressHydrationWarning
               type="submit"
               disabled={busy}
-              className={secondaryButtonClass}
+              className={`${buttonSecondaryCompact} w-full sm:w-auto`}
             >
               เพิ่มคำ
             </button>
@@ -351,27 +356,25 @@ function MenuCard({
           type="button"
           onClick={remove}
           disabled={busy}
-          className={dangerButtonClass}
+          className={buttonDangerCompact}
         >
           ลบเมนู
         </button>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <p className="text-xs font-medium text-zinc-500">
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <p className="text-sm font-medium text-ink">
           กลุ่มตัวเลือกที่ใช้กับเมนูนี้
         </p>
         {groups.length === 0 ? (
-          <p className="text-xs text-zinc-500">
-            ยังไม่มีกลุ่มตัวเลือก สร้างด้านล่างก่อน
-          </p>
+          <p className={meta}>ยังไม่มีกลุ่มตัวเลือก สร้างด้านล่างก่อน</p>
         ) : (
-          <ul className="flex flex-wrap gap-3">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2">
             {groups.map((group) => {
               const linked = menu.optionGroupIds.includes(group.id);
               return (
                 <li key={group.id}>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2.5 text-base text-ink">
                     <input
                       suppressHydrationWarning
                       type="checkbox"
@@ -380,6 +383,7 @@ function MenuCard({
                       onChange={(event) =>
                         toggleGroup(group.id, event.currentTarget.checked)
                       }
+                      className={checkbox}
                     />
                     <span>{group.name}</span>
                   </label>
@@ -410,20 +414,21 @@ function AddGroupForm({ request, busy }: Shared) {
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-    >
-      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-50">
-        เพิ่มกลุ่มตัวเลือก
-      </p>
-      <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto_auto] sm:items-end">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ชื่อกลุ่ม</span>
-          <input suppressHydrationWarning name="name" required maxLength={80} className={inputClass} />
+    <form onSubmit={submit} className={`${card} flex flex-col gap-4`}>
+      <p className="text-base font-semibold text-ink">เพิ่มกลุ่มตัวเลือก</p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto] lg:items-end">
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อกลุ่ม</span>
+          <input
+            suppressHydrationWarning
+            name="name"
+            required
+            maxLength={80}
+            className={input}
+          />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">เลือกต่ำสุด</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>เลือกต่ำสุด</span>
           <input
             suppressHydrationWarning
             name="minSelect"
@@ -431,11 +436,11 @@ function AddGroupForm({ request, busy }: Shared) {
             min={0}
             max={20}
             defaultValue={0}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">เลือกสูงสุด</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>เลือกสูงสุด</span>
           <input
             suppressHydrationWarning
             name="maxSelect"
@@ -443,19 +448,30 @@ function AddGroupForm({ request, busy }: Shared) {
             min={1}
             max={20}
             defaultValue={1}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex items-center gap-2 pb-2 text-sm">
-          <input suppressHydrationWarning type="checkbox" name="isRequired" />
+        <label className="flex items-center gap-2.5 text-base text-ink lg:pb-3">
+          <input
+            suppressHydrationWarning
+            type="checkbox"
+            name="isRequired"
+            className={checkbox}
+          />
           <span>บังคับเลือก</span>
         </label>
-        <button suppressHydrationWarning type="submit" disabled={busy} className={primaryButtonClass}>
+        <button
+          suppressHydrationWarning
+          type="submit"
+          disabled={busy}
+          className={buttonPrimary}
+        >
           เพิ่มกลุ่ม
         </button>
       </div>
-      <p className="text-xs text-zinc-500">
-        กลุ่มที่บังคับเลือกต้องมีจำนวนขั้นต่ำอย่างน้อย 1 และจำนวนสูงสุดต้องไม่น้อยกว่าขั้นต่ำ
+      <p className={metaSoft}>
+        กลุ่มที่บังคับเลือกต้องมีจำนวนขั้นต่ำอย่างน้อย 1
+        และจำนวนสูงสุดต้องไม่น้อยกว่าขั้นต่ำ
       </p>
     </form>
   );
@@ -504,25 +520,25 @@ function GroupCard({
   }
 
   return (
-    <li className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white px-4 py-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+    <li className={`${card} flex flex-col gap-5`}>
       <form
         key={`${group.id}-${group.name}-${group.isRequired}-${group.minSelect}-${group.maxSelect}`}
         onSubmit={save}
-        className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto_auto] sm:items-end"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto] lg:items-end"
       >
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ชื่อกลุ่ม</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อกลุ่ม</span>
           <input
             suppressHydrationWarning
             name="name"
             defaultValue={group.name}
             required
             maxLength={80}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">เลือกต่ำสุด</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>เลือกต่ำสุด</span>
           <input
             suppressHydrationWarning
             name="minSelect"
@@ -530,11 +546,11 @@ function GroupCard({
             min={0}
             max={20}
             defaultValue={group.minSelect}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">เลือกสูงสุด</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>เลือกสูงสุด</span>
           <input
             suppressHydrationWarning
             name="maxSelect"
@@ -542,26 +558,32 @@ function GroupCard({
             min={1}
             max={20}
             defaultValue={group.maxSelect}
-            className={inputClass}
+            className={input}
           />
         </label>
-        <label className="flex items-center gap-2 pb-2 text-sm">
+        <label className="flex items-center gap-2.5 text-base text-ink lg:pb-3">
           <input
             suppressHydrationWarning
             type="checkbox"
             name="isRequired"
             defaultChecked={group.isRequired}
+            className={checkbox}
           />
           <span>บังคับเลือก</span>
         </label>
-        <button suppressHydrationWarning type="submit" disabled={busy} className={secondaryButtonClass}>
+        <button
+          suppressHydrationWarning
+          type="submit"
+          disabled={busy}
+          className={buttonSecondaryCompact}
+        >
           บันทึก
         </button>
       </form>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-zinc-500">
+          <p className="text-sm font-medium text-ink">
             ค่าตัวเลือก ({group.values.length})
           </p>
           <button
@@ -569,14 +591,14 @@ function GroupCard({
             type="button"
             onClick={remove}
             disabled={busy}
-            className={dangerButtonClass}
+            className={buttonDangerCompact}
           >
             ลบกลุ่ม
           </button>
         </div>
 
         {group.values.length === 0 ? (
-          <p className="text-xs text-zinc-500">ยังไม่มีค่าตัวเลือก</p>
+          <p className={meta}>ยังไม่มีค่าตัวเลือก</p>
         ) : (
           <ul className="flex flex-col gap-3">
             {group.values.map((value) => (
@@ -592,27 +614,37 @@ function GroupCard({
 
         <form
           onSubmit={addValue}
-          className="grid gap-2 sm:grid-cols-[2fr_1fr_auto] sm:items-end"
+          className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end"
         >
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium">เพิ่มค่าตัวเลือก</span>
-            <input suppressHydrationWarning name="name" required maxLength={80} className={inputClass} />
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink">
+              เพิ่มค่าตัวเลือก
+            </span>
+            <input
+              suppressHydrationWarning
+              name="name"
+              required
+              maxLength={80}
+              className={input}
+            />
           </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium">ราคาบวก (บาท)</span>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink">
+              ราคาบวก (บาท)
+            </span>
             <input
               suppressHydrationWarning
               name="price"
               inputMode="decimal"
               placeholder="0"
-              className={inputClass}
+              className={input}
             />
           </label>
           <button
             suppressHydrationWarning
             type="submit"
             disabled={busy}
-            className={secondaryButtonClass}
+            className={buttonSecondaryCompact}
           >
             เพิ่มค่า
           </button>
@@ -657,39 +689,40 @@ function ValueRow({
   }
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-zinc-200 px-3 py-3 dark:border-zinc-800">
+    <li className="flex flex-col gap-3 rounded-lg border border-line px-3 py-3">
       <form
         key={`${value.id}-${value.name}-${value.additionalPrice}-${value.isActive}`}
         onSubmit={save}
-        className="grid gap-2 sm:grid-cols-[2fr_1fr_auto_auto_auto] sm:items-end"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto_auto] lg:items-end"
       >
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="font-medium">ชื่อค่า</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink">ชื่อค่า</span>
           <input
             suppressHydrationWarning
             name="name"
             defaultValue={value.name}
             required
             maxLength={80}
-            className={smallInputClass}
+            className={input}
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="font-medium">ราคาบวก (บาท)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink">ราคาบวก (บาท)</span>
           <input
             suppressHydrationWarning
             name="price"
             defaultValue={formatSatangInput(value.additionalPrice)}
             inputMode="decimal"
-            className={smallInputClass}
+            className={input}
           />
         </label>
-        <label className="flex items-center gap-2 pb-1 text-xs">
+        <label className="flex items-center gap-2.5 text-base text-ink lg:pb-3">
           <input
             suppressHydrationWarning
             type="checkbox"
             name="isActive"
             defaultChecked={value.isActive}
+            className={checkbox}
           />
           <span>ใช้งาน</span>
         </label>
@@ -697,7 +730,7 @@ function ValueRow({
           suppressHydrationWarning
           type="submit"
           disabled={busy}
-          className={secondaryButtonClass}
+          className={buttonSecondaryCompact}
         >
           บันทึก
         </button>
@@ -706,23 +739,20 @@ function ValueRow({
           type="button"
           onClick={remove}
           disabled={busy}
-          className={dangerButtonClass}
+          className={buttonDangerCompact}
         >
           ลบ
         </button>
       </form>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-zinc-500">คำเรียก:</span>
+        <span className={meta}>คำเรียก:</span>
         {value.terms.length === 0 ? (
-          <span className="text-xs text-zinc-400">ยังไม่มี</span>
+          <span className="text-sm text-ink-soft">ยังไม่มี</span>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {value.terms.map((term) => (
-              <li
-                key={term.id}
-                className="flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-900"
-              >
+              <li key={term.id} className={chipClass}>
                 <span>{term.term}</span>
                 <button
                   suppressHydrationWarning
@@ -730,7 +760,7 @@ function ValueRow({
                   onClick={() => request("DELETE", `/api/priced-terms/${term.id}`)}
                   disabled={busy}
                   aria-label={`ลบคำเรียก ${term.term}`}
-                  className="text-zinc-500 hover:text-red-600 disabled:opacity-40"
+                  className="px-2 text-lg leading-none text-brand-ink hover:text-danger disabled:opacity-40"
                 >
                   ×
                 </button>
@@ -738,20 +768,23 @@ function ValueRow({
             ))}
           </ul>
         )}
-        <form onSubmit={addTerm} className="flex items-center gap-1">
+        <form
+          onSubmit={addTerm}
+          className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
+        >
           <input
             suppressHydrationWarning
             name="term"
             required
             maxLength={80}
             placeholder="เพิ่มคำเรียก"
-            className={smallInputClass}
+            className={`${input} sm:max-w-52`}
           />
           <button
             suppressHydrationWarning
             type="submit"
             disabled={busy}
-            className={secondaryButtonClass}
+            className={`${buttonSecondaryCompact} w-full sm:w-auto`}
           >
             เพิ่ม
           </button>

@@ -10,6 +10,26 @@ import {
   parseBahtInput,
 } from "@/src/orders/format";
 import type { EditableOrder, MenuChoice } from "@/src/orders/queries";
+import {
+  buttonDanger,
+  buttonPrimary,
+  buttonSecondary,
+  buttonSecondaryCompact,
+  buttonDangerCompact,
+  card,
+  emptyState,
+  fieldLabel,
+  h2,
+  input,
+  messageBody,
+  messageTime,
+  meta,
+  metaSoft,
+  noticeDanger,
+  noticeSuccess,
+  sectionDivider,
+  totalText,
+} from "@/src/ui/styles";
 
 type DraftItem = {
   key: string;
@@ -54,9 +74,6 @@ function parseOptionNames(value: string): { name: string }[] {
     .filter((part) => part.length > 0)
     .map((name) => ({ name }));
 }
-
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
 export function OrderEditor({
   order,
@@ -253,25 +270,23 @@ export function OrderEditor({
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-          ข้อมูลลูกค้า
-        </h2>
+      <section className={`${card} flex flex-col gap-4`}>
+        <h2 className={h2}>ข้อมูลลูกค้า</h2>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">ชื่อลูกค้า</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อลูกค้า</span>
           <input
             suppressHydrationWarning
             value={customerName}
             onChange={(event) => setCustomerName(event.target.value)}
             maxLength={120}
             placeholder="ไม่บังคับ"
-            className={inputClass}
+            className={input}
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">หมายเหตุ</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>หมายเหตุ</span>
           <textarea
             suppressHydrationWarning
             value={note}
@@ -279,29 +294,22 @@ export function OrderEditor({
             maxLength={500}
             rows={2}
             placeholder="ไม่บังคับ"
-            className={inputClass}
+            className={`${input} py-3`}
           />
         </label>
       </section>
 
       {order.messages.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-            ข้อความต้นฉบับ
-          </h2>
-          <ul className="flex flex-col gap-2">
+        <section className="flex flex-col gap-3">
+          <h2 className={h2}>ข้อความต้นฉบับ</h2>
+          <ul className="flex flex-col gap-3">
             {order.messages.map((message) => (
               <li
                 key={message.id}
-                className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900"
+                className="rounded-lg bg-surface-muted px-4 py-3"
               >
-                <p className="whitespace-pre-wrap text-sm text-zinc-800 dark:text-zinc-200">
-                  {message.body}
-                </p>
-                <time
-                  dateTime={message.sentAt}
-                  className="mt-1 block text-[11px] text-zinc-400"
-                >
+                <p className={messageBody}>{message.body}</p>
+                <time dateTime={message.sentAt} className={messageTime}>
                   ส่งเมื่อ {formatTimestamp(message.sentAt)}
                 </time>
               </li>
@@ -309,61 +317,54 @@ export function OrderEditor({
           </ul>
         </section>
       ) : (
-        <p className="rounded-lg border border-dashed border-zinc-300 px-4 py-3 text-sm text-zinc-500 dark:border-zinc-700">
+        <p className={emptyState}>
           ออเดอร์นี้สร้างเองจากหน้าร้าน ไม่มีข้อความจากลูกค้า
         </p>
       )}
 
-      <section className="flex flex-col gap-3">
+      <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-            รายการ ({items.length})
-          </h2>
+          <h2 className={h2}>รายการ ({items.length})</h2>
           <button
             suppressHydrationWarning
             type="button"
             onClick={addItem}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            className={buttonSecondaryCompact}
           >
             + เพิ่มรายการ
           </button>
         </div>
 
         {items.length === 0 ? (
-          <p className="rounded-lg border border-zinc-200 px-4 py-4 text-sm text-zinc-500 dark:border-zinc-800">
+          <p className={emptyState}>
             ยังไม่มีรายการ · ตอนยืนยันระบบจะเติมรายการเดียวจากข้อความต้นฉบับ
             ด้วยราคาเริ่มต้น
           </p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col gap-4">
             {items.map((item, index) => (
-              <li
-                key={item.key}
-                className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-              >
+              <li key={item.key} className={`${card} flex flex-col gap-4`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-zinc-500">
-                    รายการที่ {index + 1}
-                  </span>
+                  <span className={meta}>รายการที่ {index + 1}</span>
                   <button
                     suppressHydrationWarning
                     type="button"
                     onClick={() => removeItem(item.key)}
-                    className="text-xs text-red-600 hover:underline dark:text-red-400"
+                    className={buttonDangerCompact}
                   >
                     ลบรายการ
                   </button>
                 </div>
 
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">เมนูจากแคตตาล็อก</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className={fieldLabel}>เมนูจากแคตตาล็อก</span>
                   <select
                     suppressHydrationWarning
                     value={item.menuId ?? ""}
                     onChange={(event) =>
                       handleMenuChange(item.key, event.target.value)
                     }
-                    className={inputClass}
+                    className={input}
                   >
                     <option value="">พิมพ์ชื่อเอง</option>
                     {menus.map((menu) => (
@@ -379,8 +380,8 @@ export function OrderEditor({
                   </select>
                 </label>
 
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">ชื่อรายการ</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className={fieldLabel}>ชื่อรายการ</span>
                   <input
                     suppressHydrationWarning
                     value={item.name}
@@ -392,13 +393,13 @@ export function OrderEditor({
                     }
                     maxLength={120}
                     placeholder="เช่น ชาไทยปั่น"
-                    className={inputClass}
+                    className={input}
                   />
                 </label>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span className="font-medium">จำนวน</span>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5">
+                    <span className={fieldLabel}>จำนวน</span>
                     <input
                       suppressHydrationWarning
                       type="number"
@@ -413,12 +414,12 @@ export function OrderEditor({
                           ),
                         })
                       }
-                      className={inputClass}
+                      className={input}
                     />
                   </label>
 
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span className="font-medium">ราคาต่อหน่วย (บาท)</span>
+                  <label className="flex flex-col gap-1.5">
+                    <span className={fieldLabel}>ราคาต่อหน่วย (บาท)</span>
                     <input
                       suppressHydrationWarning
                       inputMode="decimal"
@@ -427,13 +428,13 @@ export function OrderEditor({
                         updateItem(item.key, { price: event.target.value })
                       }
                       placeholder="ว่าง = ใช้ราคาเริ่มต้น"
-                      className={inputClass}
+                      className={input}
                     />
                   </label>
                 </div>
 
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">ตัวเลือก</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className={fieldLabel}>ตัวเลือก</span>
                   <input
                     suppressHydrationWarning
                     value={item.options}
@@ -441,7 +442,7 @@ export function OrderEditor({
                       updateItem(item.key, { options: event.target.value })
                     }
                     placeholder="คั่นด้วย comma เช่น ปั่น, เย็น"
-                    className={inputClass}
+                    className={input}
                   />
                 </label>
               </li>
@@ -449,41 +450,37 @@ export function OrderEditor({
           </ul>
         )}
 
-        <div className="flex items-baseline justify-between rounded-lg bg-zinc-50 px-4 py-3 dark:bg-zinc-900">
-          <span className="text-sm font-medium">ยอดรวมจากที่กรอก</span>
-          <span className="text-lg font-semibold">{formatMoney(total)}</span>
+        <div className="flex items-baseline justify-between rounded-xl bg-surface-muted px-4 py-3">
+          <span className="text-base font-medium text-ink">
+            ยอดรวมจากที่กรอก
+          </span>
+          <span className={totalText}>{formatMoney(total)}</span>
         </div>
-        <p className="text-xs text-zinc-500">
-          รายการที่เว้นราคาว่างจะถูกเติมด้วยราคาเริ่มต้น (ราคาฐานต่ำสุดของเมนูที่เปิดขาย)
-          ตอนกดยืนยัน
+        <p className={metaSoft}>
+          รายการที่เว้นราคาว่างจะถูกเติมด้วยราคาเริ่มต้น
+          (ราคาฐานต่ำสุดของเมนูที่เปิดขาย) ตอนกดยืนยัน
         </p>
       </section>
 
       {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-        >
+        <p role="alert" className={noticeDanger}>
           {error}
         </p>
       ) : null}
 
       {notice ? (
-        <p
-          role="status"
-          className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
-        >
+        <p role="status" className={noticeSuccess}>
           {notice}
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className={`${sectionDivider} flex flex-col gap-3 sm:flex-row`}>
         <button
           suppressHydrationWarning
           type="button"
           onClick={handleSave}
           disabled={busy !== null}
-          className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          className={`${buttonSecondary} w-full sm:w-auto`}
         >
           {busy === "save" ? "กำลังบันทึก..." : "บันทึกไว้ก่อน"}
         </button>
@@ -493,7 +490,7 @@ export function OrderEditor({
           type="button"
           onClick={handleConfirm}
           disabled={busy !== null}
-          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-300"
+          className={`${buttonPrimary} w-full sm:w-auto`}
         >
           {busy === "confirm" ? "กำลังยืนยัน..." : "ยืนยันออเดอร์"}
         </button>
@@ -503,14 +500,15 @@ export function OrderEditor({
           type="button"
           onClick={handleDelete}
           disabled={busy !== null}
-          className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+          className={`${buttonDanger} w-full sm:ml-auto sm:w-auto`}
         >
           {busy === "delete" ? "กำลังย้าย..." : "ย้ายไปถังขยะ"}
         </button>
       </div>
 
-      <p className="text-xs text-zinc-500">
-        ใบที่ย้ายไปถังขยะยังกู้คืนได้จนถึงรอบล้างถัดไป และจะไม่ถูกนับบนกระดานหรือยอดขาย
+      <p className={metaSoft}>
+        ใบที่ย้ายไปถังขยะยังกู้คืนได้จนถึงรอบล้างถัดไป
+        และจะไม่ถูกนับบนกระดานหรือยอดขาย
       </p>
     </div>
   );
