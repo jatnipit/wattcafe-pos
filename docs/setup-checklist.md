@@ -223,7 +223,38 @@ node --env-file-if-exists=.env.hosted scripts/grant-super-admin.mjs owner@exampl
 
 > ใช้สคริปต์เดียวกันนี้กู้คืนสิทธิ์หลัง restore backup (คู่มือ `setup-ops-repo.md` อธิบายว่าตาราง `auth.users` ไม่ได้อยู่ใน dump จึงต้องสร้าง auth user ใหม่แล้วผูกด้วยอีเมล)
 
-**หมายเหตุ:** `npm test` และ `npm run db:reset` ล้างตาราง `users` ของ local ทุกครั้ง หลังรันสองคำสั่งนั้นให้รันสคริปต์นี้ใหม่ถ้าต้องการเข้าใช้บนเครื่อง
+สคริปต์เป็น idempotent — ถ้า auth user มีอยู่แล้วจะใช้ตัวเดิมและอัปเดตแถว `public.users` ให้เป็น `super_admin` / `active`
+
+### 6.2 เตรียมบัญชี Staff สำหรับพัฒนา (ไม่บังคับ)
+
+**ต้องมีก่อน:** `.env.local` จากข้อ 2
+
+- [ ] ใส่บัญชีที่ใช้บ่อยลง `.env.local` (ไม่ต้องส่งค่าในแชต)
+
+  ```
+  SUPER_ADMIN_EMAIL = owner@example.com
+  DEV_STAFF_EMAILS  = staff1@example.com,staff2@example.com
+  ```
+
+- [ ] รันสคริปต์ seed (idempotent รันซ้ำได้ ไม่สร้างแถวซ้ำ)
+
+  ```powershell
+  npm run db:seed:dev-users
+  ```
+
+  ระบุบัญชีเฉพาะกิจได้ด้วย `--super-admin <email>` / `--staff <email>` — ถ้าใส่ flag อย่างน้อยหนึ่งตัว sẽใช้เฉพาะบัญชีที่ระบุ ไม่รวม env (Super Admin มีได้บัญชีเดียว ส่วน `--staff` ระบุซ้ำได้)
+
+- [ ] ตรวจในตาราง `public.users` ว่ามีบัญชี `role = super_admin` หนึ่งแถว และ Staff ตามรายการ (Table Editor หรือ `select email, role, status from public.users;`)
+
+`npm run db:reset` และ `npm test` เรียกสคริปต์นี้ต่อท้ายอัตโนมัติแบบ `--optional` บัญชีจึงกลับมาหลังฐานข้อมูล local ถูก reset หรือหลังเทสต์จบ (รวมกรณีเทสต์ล้ม) โดย:
+
+- ข้ามทันทีเมื่อ `CI=true`
+- ข้ามเมื่อยังไม่ตั้งค่า env หรือไม่มีบัญชี (คำสั่ง reset/เทสต์ไม่ล้ม)
+- ไม่เขียนฐานข้อมูลที่ไม่ใช่ Supabase local: โหมด `--optional` จะข้าม ส่วนรันตรง ๆ จะ error เว้นแต่เพิ่ม `--allow-remote`
+
+ชื่อที่แสดงเริ่มจากส่วนก่อน `@` เฉพาะตอนสร้างบัญชีใหม่ — การ seed ทับแถวเดิมจะไม่เขียนทับชื่อที่แก้ไว้ในหน้า `/admin` (แต่ `db:reset` / `npm test` ล้างตารางก่อน จึงกลับไปใช้ชื่อจากอีเมล)
+
+> `npm run test:watch` ไม่ได้เรียก seed ต่อท้าย เพราะเทสต์จะ `truncate public.users` ทุกชุด — หลังเลิก watch ให้รัน `npm run db:seed:dev-users` เอง
 
 ---
 

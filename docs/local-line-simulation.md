@@ -25,7 +25,7 @@ LINE Messaging API มี webhook URL ได้ชุดเดียวต่อ
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `LINE_CHANNEL_SECRET` ตัวเดียวกับที่ dev server ใช้
 
-> `npm test` จะ `db reset` และล้างข้อมูล/ผู้ใช้ local หลังเทสต้องรัน `npm run auth:grant-super-admin` ใหม่
+> `npm test` จะ `db reset` และล้างข้อมูล/ผู้ใช้ local แต่ตอนท้ายจะ seed บัญชีจาก `SUPER_ADMIN_EMAIL` / `DEV_STAFF_EMAILS` กลับให้อัตโนมัติ (ถ้าตั้งค่าไว้) ถ้าใช้ `test:watch` หรือต้องการกู้คืนด้วยมือ ให้รัน `npm run db:seed:dev-users`
 
 ## รันชุดทดสอบเริ่มต้น
 
@@ -168,3 +168,4 @@ npm run dev:line-sim -- --cleanup-only
 | `สร้างเมนูทดสอบไม่สำเร็จ ... duplicate` | มีคำที่ normalize แล้วซ้ำกับเมนูหรือค่าตัวเลือกเดิม เปลี่ยนชื่อใน `--seed` |
 | matcher ไม่จับเมนู | เมนูถูกปิดขาย หรือไม่มี priced term; สคริปต์จะเปิดขายและสร้าง term ให้เฉพาะเมนูที่สร้างใหม่ |
 | หลัง `npm test` เมนูหาย | `db reset` ล้างข้อมูล local ให้รันสคริปต์ใหม่ |
+| หลัง `npm test` ล็อกอินไม่ได้ | บัญชีถูกล้างและยังไม่ได้ตั้ง `SUPER_ADMIN_EMAIL` / `DEV_STAFF_EMAILS` ใน `.env.local` ให้ตั้งแล้วรัน `npm run db:seed:dev-users` |

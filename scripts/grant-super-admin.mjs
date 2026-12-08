@@ -12,14 +12,17 @@
  * แล้วผูก supabase_user_id ให้เลย จึงล็อกอิน Google ได้ทันที
  */
 
-import { createClient } from "@supabase/supabase-js";
+import {
+  createAdminClient,
+  displayNameFromEmail,
+  ensureAppUser,
+  ensureAuthUser,
+  isValidEmail,
+  normalizeEmail,
+} from "./lib/admin-users.mjs";
 
 const USAGE =
   "ใช้: npm run auth:grant-super-admin -- <email> [display name]";
-
-function normalizeEmail(value) {
-  return String(value ?? "").trim().toLowerCase();
-}
 
 function fail(message) {
   console.error(`\n✖ ${message}\n`);
@@ -41,89 +44,38 @@ const email = normalizeEmail(
   process.argv[2] ?? process.env.SUPER_ADMIN_EMAIL ?? "",
 );
 const displayName = String(
-  process.argv[3] ?? email.split("@")[0] ?? "Super Admin",
+  process.argv[3] ?? displayNameFromEmail(email),
 ).trim();
 
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+if (!isValidEmail(email)) {
   fail(`${USAGE}\n  อีเมลที่ได้: ${email || "(ว่าง)"}`);
 }
 
-const supabase = createClient(url, serviceRoleKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
-async function findAuthUserByEmail(target) {
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({
-      page,
-      perPage: 1000,
-    });
-
-    if (error) throw error;
-
-    const found = data.users.find(
-      (user) => normalizeEmail(user.email) === target,
-    );
-    if (found) return found;
-    if (data.users.length < 1000) return null;
-  }
-
-  return null;
-}
+const supabase = createAdminClient(url, serviceRoleKey);
 
 async function main() {
-  let authUser = await findAuthUserByEmail(email);
+  const { user: authUser, created } = await ensureAuthUser(supabase, email);
 
-  if (authUser) {
-    console.log(`• พบบัญชี Supabase Auth แล้ว: ${email}`);
-  } else {
-    const { data, error } = await supabase.auth.admin.createUser({
-      email,
-      email_confirm: true,
-    });
+  console.log(
+    created
+      ? `• สร้างบัญชี Supabase Auth ใหม่: ${email}`
+      : `• พบบัญชี Supabase Auth แล้ว: ${email}`,
+  );
 
-    if (error) {
-      throw new Error(`สร้างบัญชี Supabase Auth ไม่สำเร็จ: ${error.message}`);
-    }
+  const appUser = await ensureAppUser(supabase, {
+    authUserId: authUser.id,
+    authUserCreated: created,
+    email,
+    displayName,
+    role: "super_admin",
+    updateDisplayName: true,
+  });
 
-    authUser = data.user;
-    console.log(`• สร้างบัญชี Supabase Auth ใหม่: ${email}`);
-  }
-
-  const { data: existing, error: readError } = await supabase
-    .from("users")
-    .select("id")
-    .eq("email", email)
-    .maybeSingle();
-
-  if (readError) throw readError;
-
-  if (existing) {
-    const { error } = await supabase
-      .from("users")
-      .update({
-        supabase_user_id: authUser.id,
-        display_name: displayName,
-        role: "super_admin",
-        status: "active",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id);
-
-    if (error) throw error;
-    console.log("• อัปเดตบัญชีเดิมเป็น Super Admin และเปิดใช้งานแล้ว");
-  } else {
-    const { error } = await supabase.from("users").insert({
-      supabase_user_id: authUser.id,
-      email,
-      display_name: displayName,
-      role: "super_admin",
-      status: "active",
-    });
-
-    if (error) throw error;
-    console.log("• สร้างบัญชี Super Admin ในฐานข้อมูลแอปแล้ว");
-  }
+  console.log(
+    appUser.created
+      ? "• สร้างบัญชี Super Admin ในฐานข้อมูลแอปแล้ว"
+      : "• อัปเดตบัญชีเดิมเป็น Super Admin และเปิดใช้งานแล้ว",
+  );
 
   console.log(`\n✔ ${email} ล็อกอินด้วย Google ได้แล้ว\n`);
 }
