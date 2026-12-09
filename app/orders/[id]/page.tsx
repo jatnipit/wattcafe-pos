@@ -10,13 +10,10 @@ import {
   formatTimestamp,
   orderStatusLabels,
 } from "@/src/orders/format";
-import {
-  getOrderForEdit,
-  listMenuChoices,
-  type EditableOrder,
-} from "@/src/orders/queries";
+import { getOrderForEdit, type EditableOrder } from "@/src/orders/queries";
 import { isOrderId } from "@/src/orders/service";
 import {
+  badgeWarning,
   card,
   h2,
   loadingText,
@@ -25,13 +22,13 @@ import {
   meta,
   navLink,
   noticeDanger,
+  noticeWarning,
   orderStatusBadgeClass,
   pageShell,
   sectionDivider,
   totalText,
 } from "@/src/ui/styles";
 
-import { OrderEditor } from "./order-editor";
 import { OrderActions } from "./order-actions";
 import { PaymentPanel } from "./payment-panel";
 
@@ -57,10 +54,7 @@ async function OrderContent({
   if (!isOrderId(id)) notFound();
 
   const client = createServiceClient();
-  const [order, menus] = await Promise.all([
-    getOrderForEdit(client, id),
-    listMenuChoices(client),
-  ]);
+  const order = await getOrderForEdit(client, id);
 
   if (!order) notFound();
 
@@ -83,17 +77,15 @@ async function OrderContent({
           <span className={orderStatusBadgeClass(order.status)}>
             {orderStatusLabels[order.status] ?? order.status}
           </span>
+          {order.unmatched ? (
+            <span className={badgeWarning}>จับเมนูไม่ได้</span>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-1">
           <span className={meta}>
             สร้างเมื่อ {formatTimestamp(order.createdAt)}
           </span>
-          {order.confirmedAt ? (
-            <span className={meta}>
-              ยืนยันเมื่อ {formatTimestamp(order.confirmedAt)}
-            </span>
-          ) : null}
           {order.deliveredAt ? (
             <span className={meta}>
               ส่งสำเร็จเมื่อ {formatTimestamp(order.deliveredAt)}
@@ -107,11 +99,14 @@ async function OrderContent({
         </div>
       </header>
 
-      {order.status === "draft" ? (
-        <OrderEditor order={order} menus={menus} />
-      ) : (
-        <ReadOnlyOrder order={order} viewerRole={viewer.role} />
-      )}
+      {order.unmatched ? (
+        <p className={noticeWarning}>
+          ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก ·
+          ถ้าไม่มีรายการจริง ระบบใช้ข้อความต้นฉบับเป็นรายการเริ่มต้น
+        </p>
+      ) : null}
+
+      <ReadOnlyOrder order={order} viewerRole={viewer.role} />
     </>
   );
 }

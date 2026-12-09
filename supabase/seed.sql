@@ -16,9 +16,9 @@ values
   ('demo-event-0003', 'Udemo00000000000000000000000001', 'ส่งบ้านเลขที่ 42 หมู่ 5 นะคะ', now() - interval '4 minutes')
 on conflict (webhook_event_id) do nothing;
 
--- ต่อข้อความตัวอย่างเข้า draft ผ่านฟังก์ชันเดียวกับ webhook
+-- ต่อข้อความตัวอย่างเข้า Received Order ผ่านฟังก์ชันเดียวกับ webhook
 -- สองข้อความแรกห่างกัน 5 วินาทีจึงอยู่ใบเดียวกัน ข้อความที่สามแยกใบใหม่
-select public.attach_message_to_draft(
+select public.attach_message_to_received(
   m.id,
   m.sender_line_user_id,
   m.sent_at,
@@ -69,3 +69,14 @@ select public.attach_message_to_draft(
 from public.messages m
 where m.webhook_event_id like 'demo-event-%'
 order by m.sent_at;
+
+-- ปิดหน้าต่าง intake ของใบตัวอย่าง (เวลาผ่านไปเกิน 10 วินาทีแล้ว)
+-- ใบที่ไม่มีรายการจะได้ fallback จากข้อความต้นฉบับ
+-- attach ตั้ง updated_at เป็น now() จึงย้อนเวลาให้หน้าต่างปิดก่อนเรียก finalize
+update public.orders
+   set updated_at = now() - interval '1 minute'
+ where source = 'line';
+
+select public.finalize_received_intake(o.id)
+from public.orders o
+where o.source = 'line';

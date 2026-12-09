@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type {
-  AttachToDraftInput,
-  AttachToDraftResult,
+  AttachToOrderInput,
+  AttachToOrderResult,
+  FinalizeIntakeInput,
+  FinalizeIntakeResult,
   MessageStore,
   RecordIncomingInput,
   RecordIncomingResult,
@@ -13,9 +15,14 @@ type RecordIncomingRow = {
   message_id: string | null;
 };
 
-type AttachToDraftRow = {
+type AttachToOrderRow = {
   order_id: string;
   created: boolean;
+};
+
+type FinalizeIntakeRow = {
+  outcome: FinalizeIntakeResult["outcome"];
+  fallback_created: boolean;
 };
 
 /**
@@ -24,7 +31,8 @@ type AttachToDraftRow = {
  * การกัน event ซ้ำและ insert ข้อความอยู่ในฟังก์ชันเดียวในฐานข้อมูล
  * (record_incoming_message) จึงสำเร็จหรือล้มเหลวพร้อมกัน ไม่มีทางเกิดข้อความครึ่งเดียว
  *
- * การต่อ draft ก็อยู่ในฟังก์ชันเดียว (attach_message_to_draft) พร้อม advisory lock
+ * การต่อใบและการปิดหน้าต่าง intake ก็อยู่ในฟังก์ชันเดียว
+ * (attach_message_to_received, finalize_received_intake) พร้อม advisory lock
  * ต่อผู้ส่ง เพื่อไม่ให้ webhook ที่มาพร้อมกันสร้างใบซ้อน
  */
 export function createSupabaseMessageStore(
@@ -55,7 +63,7 @@ export function createSupabaseMessageStore(
       return result;
     },
 
-    async attachToDraft(input: AttachToDraftInput) {
+    async attachToOrder(input: AttachToOrderInput) {
       const items = input.items.map((item) => ({
         menu_id: item.menuId,
         name: item.name,
@@ -68,7 +76,7 @@ export function createSupabaseMessageStore(
         })),
       }));
 
-      const { data, error } = await client.rpc("attach_message_to_draft", {
+      const { data, error } = await client.rpc("attach_message_to_received", {
         p_message_id: input.messageId,
         p_sender_line_user_id: input.senderLineUserId,
         p_sent_at: input.sentAt.toISOString(),
@@ -77,17 +85,35 @@ export function createSupabaseMessageStore(
 
       if (error) throw error;
 
-      const rows = (Array.isArray(data) ? data : [data]) as AttachToDraftRow[];
+      const rows = (Array.isArray(data) ? data : [data]) as AttachToOrderRow[];
       const row = rows[0];
 
-      if (!row) throw new Error("attach_message_to_draft returned no row");
+      if (!row) throw new Error("attach_message_to_received returned no row");
 
-      const result: AttachToDraftResult = {
+      const result: AttachToOrderResult = {
         orderId: row.order_id,
         created: row.created,
       };
 
       return result;
+    },
+
+    async finalizeIntake(input: FinalizeIntakeInput) {
+      const { data, error } = await client.rpc("finalize_received_intake", {
+        p_order_id: input.orderId,
+        ...(input.at ? { p_now: input.at.toISOString() } : {}),
+      });
+
+      if (error) throw error;
+
+      const row = data as FinalizeIntakeRow | null;
+
+      if (!row) throw new Error("finalize_received_intake returned no row");
+
+      return {
+        outcome: row.outcome,
+        fallbackCreated: row.fallback_created,
+      };
     },
   };
 }

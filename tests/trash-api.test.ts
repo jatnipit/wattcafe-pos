@@ -118,6 +118,16 @@ async function orderItems(orderId: string): Promise<ItemRow[]> {
   `;
 }
 
+/** ถังขยะยังรับเฉพาะใบร่างจาก flow เก่า (ADR-0007, ticket 02) */
+async function makeDraft(orderId: string): Promise<void> {
+  await sql`
+    update public.orders
+       set status = 'draft',
+           confirmed_at = null
+     where id = ${orderId}
+  `;
+}
+
 async function signedInUser(role: "staff" | "super_admin") {
   const account = await createAuthUser({});
   const { error } = await createAdminClient().from("users").insert({
@@ -162,24 +172,6 @@ async function restoreOrder(jar: CookieJar, id: string): Promise<Response> {
   );
 }
 
-async function confirmOrder(
-  jar: CookieJar,
-  id: string,
-  body: unknown,
-): Promise<Response> {
-  cookieState.store = jar;
-  const { POST } = await import("@/app/api/orders/[id]/confirm/route");
-
-  return POST(
-    new NextRequest(`http://localhost/api/orders/${id}/confirm`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id }) },
-  );
-}
-
 beforeEach(async () => {
   await resetData(sql);
 });
@@ -196,7 +188,10 @@ describe("DELETE /api/orders/:id", () => {
     await sendText("โกโก้ปั่น 1 แก้ว", "01HTRASH000000000000000001");
     const order = await latestOrder();
 
+    // ข้อความสร้าง Received ทันที จึงขึ้นกระดานก่อนถูกจำลองเป็นใบร่างเก่า
     expect(await listRecentOrders(client)).toHaveLength(1);
+
+    await makeDraft(order.id);
 
     const response = await deleteOrder(signed.jar, order.id, {
       version: order.version,
@@ -230,6 +225,7 @@ describe("DELETE /api/orders/:id", () => {
 
     await sendText("ชาไทย 1 แก้ว", "01HTRASH000000000000000002");
     const order = await latestOrder();
+    await makeDraft(order.id);
 
     const response = await deleteOrder(signed.jar, order.id, {
       version: order.version + 1,
@@ -253,13 +249,9 @@ describe("DELETE /api/orders/:id", () => {
     await sendText("กาแฟ 1 แก้ว", "01HTRASH000000000000000003");
     const order = await latestOrder();
 
-    const confirmed = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-    expect(confirmed.status).toBe(200);
-
+    // ข้อความสร้าง Received ทันที จึงลบไม่ได้โดยไม่ต้องยืนยันก่อน
     const response = await deleteOrder(signed.jar, order.id, {
-      version: order.version + 1,
+      version: order.version,
     });
 
     expect(response.status).toBe(409);
@@ -293,6 +285,7 @@ describe("POST /api/orders/:id/restore", () => {
 
     await sendText("ชาเขียว 2 แก้ว", "01HTRASH000000000000000004");
     const order = await latestOrder();
+    await makeDraft(order.id);
     const itemsBefore = await orderItems(order.id);
 
     const deleted = await deleteOrder(signed.jar, order.id, {
@@ -309,16 +302,16 @@ describe("POST /api/orders/:id/restore", () => {
     expect(body.order.deletedAt).toBeNull();
     expect(body.order.status).toBe("draft");
 
-    const board = await listRecentOrders(client);
-    expect(board).toHaveLength(1);
-    expect(board[0].id).toBe(order.id);
-    expect(board[0].items.map((item) => item.name)).toEqual(
+    // ใบร่างเก่าไม่ขึ้นกระดาน (ADR-0010) แต่ยังอยู่ในฐานข้อมูลพร้อมรายการเดิม
+    const itemsAfter = await orderItems(order.id);
+    expect(itemsAfter.map((item) => item.name)).toEqual(
       itemsBefore.map((item) => item.name),
     );
-    expect(board[0].items.map((item) => item.quantity)).toEqual(
+    expect(itemsAfter.map((item) => item.quantity)).toEqual(
       itemsBefore.map((item) => item.quantity),
     );
 
+    expect(await listRecentOrders(client)).toHaveLength(0);
     expect(await listTrashedOrders(client)).toHaveLength(0);
   });
 
@@ -327,6 +320,7 @@ describe("POST /api/orders/:id/restore", () => {
 
     await sendText("นมสด 1 แก้ว", "01HTRASH000000000000000005");
     const order = await latestOrder();
+    await makeDraft(order.id);
 
     await deleteOrder(signed.jar, order.id, { version: order.version });
 
@@ -370,6 +364,7 @@ describe("ถังขยะกับข้อความใหม่และ�
 
     await sendText("โกโก้ปั่น 1 แก้ว", "01HTRASH000000000000000007");
     const first = await latestOrder();
+    await makeDraft(first.id);
 
     await deleteOrder(signed.jar, first.id, { version: first.version });
 
@@ -409,6 +404,7 @@ describe("ถังขยะกับข้อความใหม่และ�
 
     await sendText("อเมริกาโน่ 1 แก้ว", "01HTRASH000000000000000009");
     const order = await latestOrder();
+    await makeDraft(order.id);
 
     await deleteOrder(signed.jar, order.id, { version: order.version });
 
@@ -428,8 +424,13 @@ describe("ถังขยะกับข้อความใหม่และ�
     const response = await restoreOrder(signed.jar, order.id);
     expect(response.status).toBe(200);
 
-    const board = await listRecentOrders(client);
-    expect(board.map((entry) => entry.id)).toContain(order.id);
+    // ใบร่างเก่ายังไม่ขึ้นกระดาน แต่กู้คืนสำเร็จและไม่ถูกล้างก่อนรอบถัดไป
+    const [restored] = await sql<OrderRow[]>`
+      select id, order_number, status, version, deleted_at
+      from public.orders where id = ${order.id}
+    `;
+    expect(restored.deleted_at).toBeNull();
+    expect(restored.status).toBe("draft");
   });
 });
 

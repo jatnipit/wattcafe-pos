@@ -62,6 +62,8 @@ export type SavedOrder = {
   cancelledReason: string | null;
   deletedAt: string | null;
   createdAt: string;
+  /** true = ข้อความต้นทางไม่ได้ระบุเมนูที่ระบบรู้จัก */
+  unmatched: boolean;
 };
 
 /** ผู้ทำที่ API ได้จาก session ไม่ใช่ค่าที่ client ส่งมา */
@@ -168,6 +170,7 @@ type RawOrder = {
   cancelled_reason: string | null;
   deleted_at: string | null;
   created_at: string;
+  intake_unmatched: boolean;
 };
 
 type WriteOutcome = {
@@ -199,6 +202,7 @@ function mapOrder(raw: RawOrder): SavedOrder {
     cancelledReason: raw.cancelled_reason,
     deletedAt: raw.deleted_at,
     createdAt: raw.created_at,
+    unmatched: raw.intake_unmatched,
   };
 }
 

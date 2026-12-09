@@ -27,6 +27,8 @@ export type BoardOrder = {
   createdAt: string;
   lastMessageAt: string | null;
   total: number;
+  /** true = ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก */
+  unmatched: boolean;
   items: BoardOrderItem[];
   messages: BoardMessage[];
 };
@@ -38,6 +40,7 @@ type OrderRow = {
   sender_line_user_id: string | null;
   created_at: string;
   last_message_at: string | null;
+  intake_unmatched: boolean;
 };
 
 type OrderItemRow = {
@@ -84,9 +87,12 @@ export async function listRecentOrders(
   const { data: orderData, error: orderError } = await client
     .from("orders")
     .select(
-      "id, order_number, status, sender_line_user_id, created_at, last_message_at",
+      "id, order_number, status, sender_line_user_id, created_at, " +
+        "last_message_at, intake_unmatched",
     )
     .is("deleted_at", null)
+    // ใบร่างเป็นของ flow เก่า ไม่ขึ้นกระดานอีก (ticket 02 / ADR-0010)
+    .neq("status", "draft")
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(limit);
 
@@ -156,6 +162,7 @@ export async function listRecentOrders(
       createdAt: order.created_at,
       lastMessageAt: order.last_message_at,
       total: items.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
+      unmatched: order.intake_unmatched,
       items,
       messages: messagesByOrder.get(order.id) ?? [],
     };
@@ -197,6 +204,8 @@ export type EditableOrder = {
   cancelledAt: string | null;
   cancelledReason: string | null;
   lastMessageAt: string | null;
+  /** true = ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก */
+  unmatched: boolean;
   items: EditableOrderItem[];
   messages: BoardMessage[];
   history: OrderHistoryEntry[];
@@ -225,6 +234,7 @@ type EditableOrderRow = {
   cancelled_at: string | null;
   cancelled_reason: string | null;
   last_message_at: string | null;
+  intake_unmatched: boolean;
 };
 
 type HistoryRow = {
@@ -293,7 +303,7 @@ export async function getOrderForEdit(
     .select(
       "id, order_number, status, source, version, customer_name, note, " +
         "created_at, confirmed_at, delivered_at, " +
-        "cancelled_at, cancelled_reason, last_message_at",
+        "cancelled_at, cancelled_reason, last_message_at, intake_unmatched",
     )
     .eq("id", orderId)
     .is("deleted_at", null)
@@ -395,6 +405,7 @@ export async function getOrderForEdit(
     cancelledAt: order.cancelled_at,
     cancelledReason: order.cancelled_reason,
     lastMessageAt: order.last_message_at,
+    unmatched: order.intake_unmatched,
     items: ((itemsResult.data ?? []) as unknown as EditItemRow[]).map(
       (row) => ({
         id: row.id,

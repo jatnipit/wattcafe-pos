@@ -45,6 +45,8 @@ const client = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
+const store = createSupabaseMessageStore(client);
+
 type SavedOrder = {
   id: string;
   version: number;
@@ -154,22 +156,14 @@ async function createOrder(
   );
 }
 
-async function confirmOrder(
-  jar: CookieJar,
-  id: string,
-  body: unknown,
-): Promise<Response> {
-  cookieState.store = jar;
-  const { POST } = await import("@/app/api/orders/[id]/confirm/route");
-
-  return POST(
-    new NextRequest(`http://localhost/api/orders/${id}/confirm`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id }) },
-  );
+/** จำลองใบร่างจาก flow เก่าเพื่อคง coverage ของรายงาน */
+async function makeDraft(orderId: string): Promise<void> {
+  await sql`
+    update public.orders
+       set status = 'draft',
+           confirmed_at = null
+     where id = ${orderId}
+  `;
 }
 
 async function recordPayment(
@@ -271,17 +265,11 @@ async function createPaidOrder(
   });
   expect(created.status).toBe(201);
 
-  const draft = (await created.json()) as { order: SavedOrder };
+  // ระบบใหม่สร้าง Received ทันที ไม่มีขั้นยืนยัน (ADR-0010)
+  const createdBody = (await created.json()) as { order: SavedOrder };
 
-  const confirmed = await confirmOrder(jar, draft.order.id, {
-    version: draft.order.version,
-  });
-  expect(confirmed.status).toBe(200);
-
-  const confirmedBody = (await confirmed.json()) as { order: SavedOrder };
-
-  const paid = await recordPayment(jar, draft.order.id, {
-    version: confirmedBody.order.version,
+  const paid = await recordPayment(jar, createdBody.order.id, {
+    version: createdBody.order.version,
     status: "paid",
     method: options.method ?? "cash",
   });
@@ -378,12 +366,14 @@ describe("GET /api/reports/daily", () => {
     });
     expect(draftResponse.status).toBe(201);
     const draft = (await draftResponse.json()) as { order: SavedOrder };
+    await makeDraft(draft.order.id);
 
     const trashedResponse = await createOrder(staff.jar, {
       items: [{ name: "กาแฟ", quantity: 1, unitPrice: 2500 }],
     });
     expect(trashedResponse.status).toBe(201);
     const trashed = (await trashedResponse.json()) as { order: SavedOrder };
+    await makeDraft(trashed.order.id);
 
     const deleteResponse = await deleteOrder(staff.jar, trashed.order.id, {
       version: trashed.order.version,
@@ -469,17 +459,13 @@ describe("GET /api/reports/daily", () => {
     const deliveredBeforePay = await createOrder(staff.jar, {
       items: [{ name: "ชาไทยเย็น", quantity: 1, unitPrice: 7000 }],
     });
-    const deliveredDraft = (await deliveredBeforePay.json()) as {
+    const deliveredCreated = (await deliveredBeforePay.json()) as {
       order: SavedOrder;
     };
-    const confirmed = await confirmOrder(staff.jar, deliveredDraft.order.id, {
-      version: deliveredDraft.order.version,
-    });
-    const confirmedBody = (await confirmed.json()) as { order: SavedOrder };
     const delivered = await advanceToDelivered(
       staff.jar,
-      deliveredDraft.order.id,
-      confirmedBody.order.version,
+      deliveredCreated.order.id,
+      deliveredCreated.order.version,
     );
     const deliveredPaid = await recordPayment(staff.jar, delivered.id, {
       version: delivered.version,
@@ -536,14 +522,19 @@ describe("GET /api/reports/daily", () => {
     await sendText("สวัสดีครับ", "01HREPORT00000000000000001");
     const draft = await latestOrder();
 
-    const confirmed = await confirmOrder(staff.jar, draft.id, {
-      version: draft.version,
+    // ข้อความจับเมนูไม่ได้: fallback เกิดหลังหน้าต่าง 10 วินาทีปิด
+    // อ้างนาฬิกาของฐานข้อมูลเพราะ container อาจคลาดจากเครื่อง host
+    const [clock] = await sql<{ at: Date }[]>`
+      select now() + interval '20 seconds' as at
+    `;
+    const finalized = await store.finalizeIntake({
+      orderId: draft.id,
+      at: clock.at,
     });
-    expect(confirmed.status).toBe(200);
-    const confirmedBody = (await confirmed.json()) as { order: SavedOrder };
+    expect(finalized).toMatchObject({ outcome: "ok", fallbackCreated: true });
 
     const paid = await recordPayment(staff.jar, draft.id, {
-      version: confirmedBody.order.version,
+      version: draft.version,
       status: "paid",
       method: "cash",
     });

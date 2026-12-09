@@ -127,6 +127,19 @@ async function firstMessageId(orderId: string): Promise<string> {
   return row.id;
 }
 
+/**
+ * จำลองใบร่างจาก flow เก่าเพื่อคง coverage ของ RPC ที่ยังเหลืออยู่
+ * ระบบใหม่ไม่สร้างใบร่างจากข้อความแล้ว (ADR-0010)
+ */
+async function makeDraft(orderId: string): Promise<void> {
+  await sql`
+    update public.orders
+       set status = 'draft',
+           confirmed_at = null
+     where id = ${orderId}
+  `;
+}
+
 async function signedInUser(role: "staff" | "super_admin") {
   const account = await createAuthUser({});
   const { error } = await createAdminClient().from("users").insert({
@@ -209,7 +222,7 @@ describe("POST /api/orders", () => {
     });
   });
 
-  it("Staff สร้างออเดอร์เองโดยไม่มีข้อความจากลูกค้าได้", async () => {
+  it("Staff สร้างออเดอร์เองโดยไม่มีข้อความจากลูกค้าได้ทันทีเป็น Received", async () => {
     const signed = await signedInUser("staff");
 
     const response = await createOrder(signed.jar, {
@@ -229,7 +242,7 @@ describe("POST /api/orders", () => {
 
     const order = await latestOrder();
     expect(order).toMatchObject({
-      status: "draft",
+      status: "received",
       source: "manual",
       version: 1,
       customer_name: "ป้าแดง",
@@ -271,6 +284,7 @@ describe("PATCH /api/orders/:id", () => {
     await sendText("โกโก้ปั่น 2 แก้ว", "01HORDERAPI0000000000000001");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
     const [menuBefore] = await sql<{ base_price: number }[]>`
       select base_price from public.menus where name = 'โกโก้'
@@ -326,6 +340,7 @@ describe("PATCH /api/orders/:id", () => {
     await sendText("โกโก้ปั่น 1 แก้ว", "01HORDERAPI0000000000000002");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
 
     const patch = await patchOrder(signed.jar, order.id, {
@@ -357,6 +372,7 @@ describe("PATCH /api/orders/:id", () => {
     await sendText("ชาไทย 1 แก้ว", "01HORDERAPI0000000000000003");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
 
     const first = await patchOrder(signed.jar, order.id, {
@@ -400,7 +416,6 @@ describe("PATCH /api/orders/:id", () => {
     await sendText("กาแฟ 1 แก้ว", "01HORDERAPI0000000000000004");
 
     const order = await latestOrder();
-    await confirmOrder(signed.jar, order.id, { version: order.version });
 
     const patch = await patchOrder(signed.jar, order.id, {
       version: order.version,
@@ -433,6 +448,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText("สวัสดีครับ", "01HORDERAPI0000000000000005");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     expect(await orderItems(order.id)).toHaveLength(0);
 
     const messageId = await firstMessageId(order.id);
@@ -461,6 +477,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText(body, "01HORDERAPI0000000000000006");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     await confirmOrder(signed.jar, order.id, { version: order.version });
 
     const [item] = await orderItems(order.id);
@@ -475,6 +492,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText("สวัสดีครับ", "01HORDERAPI0000000000000007");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const response = await confirmOrder(signed.jar, order.id, {
       version: order.version,
     });
@@ -491,6 +509,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText("โกโก้ปั่น 1 แก้ว", "01HORDERAPI0000000000000008");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
 
     const patch = await patchOrder(signed.jar, order.id, {
@@ -528,6 +547,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText("ชาเขียว 1 แก้ว", "01HORDERAPI0000000000000009");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const first = await confirmOrder(signed.jar, order.id, {
       version: order.version,
     });
@@ -549,6 +569,7 @@ describe("POST /api/orders/:id/confirm", () => {
     await sendText("โกโก้ปั่น 2 แก้ว", "01HORDERAPI0000000000000010");
 
     const order = await latestOrder();
+    await makeDraft(order.id);
     const detail = await getOrderForEdit(client, order.id);
 
     expect(detail).not.toBeNull();
@@ -578,18 +599,14 @@ describe("POST /api/orders/:id/confirm", () => {
     expect(detail).toBeNull();
   });
 
-  it("สร้างเองโดยไม่มีข้อความและไม่มีรายการ ยืนยันได้ด้วยชื่อจากเลขใบ", async () => {
+  it("สร้างเองโดยไม่มีรายการได้ fallback ทันทีโดยไม่ต้องยืนยัน", async () => {
     const signed = await signedInUser("staff");
 
     const created = await createOrder(signed.jar, { items: [] });
     expect(created.status).toBe(201);
 
     const order = await latestOrder();
-    const response = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-
-    expect(response.status).toBe(200);
+    expect(order.status).toBe("received");
 
     const [item] = await orderItems(order.id);
     expect(item.name).toBe(`ออเดอร์ ${order.order_number}`);

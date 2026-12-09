@@ -127,24 +127,6 @@ async function createOrder(
   );
 }
 
-async function confirmOrder(
-  jar: CookieJar,
-  id: string,
-  body: unknown,
-): Promise<Response> {
-  cookieState.store = jar;
-  const { POST } = await import("@/app/api/orders/[id]/confirm/route");
-
-  return POST(
-    new NextRequest(`http://localhost/api/orders/${id}/confirm`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id }) },
-  );
-}
-
 async function recordPayment(
   jar: CookieJar,
   id: string,
@@ -163,7 +145,7 @@ async function recordPayment(
   );
 }
 
-async function confirmedOrder(jar: CookieJar) {
+async function receivedOrder(jar: CookieJar) {
   const created = await createOrder(jar, {
     customerName: "ป้าแดง",
     items: [
@@ -177,18 +159,20 @@ async function confirmedOrder(jar: CookieJar) {
   });
   expect(created.status).toBe(201);
 
-  const draft = (await created.json()) as {
-    order: { id: string; version: number };
-  };
-
-  const confirmed = await confirmOrder(jar, draft.order.id, {
-    version: draft.order.version,
-  });
-  expect(confirmed.status).toBe(200);
-
-  return (await confirmed.json()) as {
+  // ระบบใหม่สร้าง Received ทันที ไม่ต้องยืนยัน (ADR-0010)
+  return (await created.json()) as {
     order: { id: string; version: number; status: string };
   };
+}
+
+/** จำลองใบร่างจาก flow เก่าเพื่อทดสอบว่ายังชำระเงินไม่ได้ */
+async function makeDraft(orderId: string): Promise<void> {
+  await sql`
+    update public.orders
+       set status = 'draft',
+           confirmed_at = null
+     where id = ${orderId}
+  `;
 }
 
 beforeEach(async () => {
@@ -216,10 +200,10 @@ describe("POST /api/orders/:id/payment", () => {
 
   it("บันทึกเงินสดเป็นชำระแล้วพร้อมเวลา ผู้ทำ และประวัติ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const response = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const response = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "cash",
       amountReceived: 5000,
@@ -238,7 +222,7 @@ describe("POST /api/orders/:id/payment", () => {
       };
     };
 
-    expect(body.order.version).toBe(confirmed.order.version + 1);
+    expect(body.order.version).toBe(received.order.version + 1);
     expect(body.payment).toMatchObject({
       status: "paid",
       method: "cash",
@@ -247,7 +231,7 @@ describe("POST /api/orders/:id/payment", () => {
     });
     expect(body.payment.paidAt).not.toBeNull();
 
-    const stored = await getPayment(confirmed.order.id);
+    const stored = await getPayment(received.order.id);
     expect(stored).toMatchObject({
       status: "paid",
       method: "cash",
@@ -256,7 +240,7 @@ describe("POST /api/orders/:id/payment", () => {
     });
     expect(stored?.paid_at).not.toBeNull();
 
-    const history = await getPaymentHistory(confirmed.order.id);
+    const history = await getPaymentHistory(received.order.id);
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({
       from_status: "unpaid",
@@ -266,7 +250,7 @@ describe("POST /api/orders/:id/payment", () => {
       changed_by: staff.appUserId,
     });
 
-    const detail = await getOrderForEdit(client, confirmed.order.id);
+    const detail = await getOrderForEdit(client, received.order.id);
     expect(detail?.payment).toMatchObject({ status: "paid", method: "cash" });
     expect(detail?.paymentHistory).toHaveLength(1);
     expect(detail?.paymentHistory[0]).toMatchObject({
@@ -278,10 +262,10 @@ describe("POST /api/orders/:id/payment", () => {
 
   it("แก้รายละเอียดของการชำระที่ paid อยู่ได้โดยไม่เปลี่ยน paid_at และเก็บประวัติเพิ่ม", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const first = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const first = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "cash",
       amountReceived: 5000,
@@ -291,7 +275,7 @@ describe("POST /api/orders/:id/payment", () => {
       payment: { paidAt: string };
     };
 
-    const second = await recordPayment(staff.jar, confirmed.order.id, {
+    const second = await recordPayment(staff.jar, received.order.id, {
       version: firstBody.order.version,
       status: "paid",
       method: "transfer",
@@ -308,7 +292,7 @@ describe("POST /api/orders/:id/payment", () => {
     expect(secondBody.payment.transferReference).toBe("TRX-123");
     expect(secondBody.payment.paidAt).toBe(firstBody.payment.paidAt);
 
-    const history = await getPaymentHistory(confirmed.order.id);
+    const history = await getPaymentHistory(received.order.id);
     expect(history.map((row) => `${row.from_status}->${row.to_status}`)).toEqual([
       "unpaid->paid",
       "paid->paid",
@@ -323,10 +307,10 @@ describe("POST /api/orders/:id/payment", () => {
 
   it("เปลี่ยนกลับเป็นยังไม่ชำระได้และล้างวิธีจ่าย เวลา และรายละเอียด", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const paid = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const paid = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "transfer",
       amountReceived: 7000,
@@ -334,7 +318,7 @@ describe("POST /api/orders/:id/payment", () => {
     });
     const paidBody = (await paid.json()) as { order: { version: number } };
 
-    const unpaid = await recordPayment(staff.jar, confirmed.order.id, {
+    const unpaid = await recordPayment(staff.jar, received.order.id, {
       version: paidBody.order.version,
       status: "unpaid",
     });
@@ -358,7 +342,7 @@ describe("POST /api/orders/:id/payment", () => {
       transferReference: null,
     });
 
-    const stored = await getPayment(confirmed.order.id);
+    const stored = await getPayment(received.order.id);
     expect(stored).toMatchObject({
       status: "unpaid",
       method: null,
@@ -367,7 +351,7 @@ describe("POST /api/orders/:id/payment", () => {
       transfer_reference: null,
     });
 
-    const history = await getPaymentHistory(confirmed.order.id);
+    const history = await getPaymentHistory(received.order.id);
     expect(history.map((row) => `${row.from_status}->${row.to_status}`)).toEqual([
       "unpaid->paid",
       "paid->unpaid",
@@ -376,10 +360,10 @@ describe("POST /api/orders/:id/payment", () => {
 
   it("ชำระแล้วโดยไม่ระบุวิธีจ่ายได้ 422 และไม่เขียนอะไร", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const response = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const response = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
     });
 
@@ -387,10 +371,10 @@ describe("POST /api/orders/:id/payment", () => {
     expect(await response.json()).toMatchObject({
       error: { code: "invalid_payment" },
     });
-    expect(await getPayment(confirmed.order.id)).toBeNull();
-    expect(await getPaymentHistory(confirmed.order.id)).toHaveLength(0);
-    expect((await getOrder(confirmed.order.id)).version).toBe(
-      confirmed.order.version,
+    expect(await getPayment(received.order.id)).toBeNull();
+    expect(await getPaymentHistory(received.order.id)).toHaveLength(0);
+    expect((await getOrder(received.order.id)).version).toBe(
+      received.order.version,
     );
   });
 
@@ -403,6 +387,7 @@ describe("POST /api/orders/:id/payment", () => {
     const draft = (await created.json()) as {
       order: { id: string; version: number };
     };
+    await makeDraft(draft.order.id);
 
     const response = await recordPayment(staff.jar, draft.order.id, {
       version: draft.order.version,
@@ -420,17 +405,17 @@ describe("POST /api/orders/:id/payment", () => {
 
   it("คนที่ใช้ version เก่าได้ 409 และการชำระของคนแรกไม่ถูกทับ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const first = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const first = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "cash",
     });
     expect(first.status).toBe(200);
 
-    const stale = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const stale = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "transfer",
     });
@@ -440,37 +425,37 @@ describe("POST /api/orders/:id/payment", () => {
       error: { code: "version_conflict" },
     });
 
-    const stored = await getPayment(confirmed.order.id);
+    const stored = await getPayment(received.order.id);
     expect(stored).toMatchObject({ status: "paid", method: "cash" });
-    expect(await getPaymentHistory(confirmed.order.id)).toHaveLength(1);
+    expect(await getPaymentHistory(received.order.id)).toHaveLength(1);
   });
 
   it("ปฏิเสธสถานะหรือจำนวนเงินที่ไม่ถูกต้องด้วย 422", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar);
+    const received = await receivedOrder(staff.jar);
 
-    const badStatus = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const badStatus = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "refunded",
       method: "cash",
     });
     expect(badStatus.status).toBe(422);
 
-    const badAmount = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const badAmount = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "cash",
       amountReceived: -1,
     });
     expect(badAmount.status).toBe(422);
 
-    const badMethod = await recordPayment(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const badMethod = await recordPayment(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "paid",
       method: "card",
     });
     expect(badMethod.status).toBe(422);
 
-    expect(await getPayment(confirmed.order.id)).toBeNull();
+    expect(await getPayment(received.order.id)).toBeNull();
   });
 });

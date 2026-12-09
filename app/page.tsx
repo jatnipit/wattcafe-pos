@@ -6,7 +6,7 @@ import { requireViewer } from "@/src/auth/guards";
 import { createServiceClient } from "@/src/db/supabase";
 import { listRecentOrders, type BoardOrder } from "@/src/orders/queries";
 import {
-  buttonPrimary,
+  badgeWarning,
   buttonSecondary,
   card,
   cardList,
@@ -27,7 +27,6 @@ import {
 import { AppNav } from "@/src/ui/app-nav";
 
 import { BoardRealtime } from "./board-realtime";
-import { NewOrderButton } from "./new-order-button";
 
 const timestampFormat = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
@@ -46,7 +45,6 @@ const moneyFormat = new Intl.NumberFormat("th-TH", {
 });
 
 const statusLabels: Record<string, string> = {
-  draft: "ร่าง",
   received: "รับแล้ว",
   preparing: "กำลังทำ",
   delivering: "กำลังส่ง",
@@ -105,7 +103,6 @@ async function Board() {
               ระบบไม่ส่งข้อความตอบกลับ
             </p>
           </div>
-          <NewOrderButton />
         </div>
 
         <div className="flex flex-col gap-2">
@@ -148,6 +145,9 @@ function OrderCard({ order }: { order: BoardOrder }) {
           <span className={orderStatusBadgeClass(order.status)}>
             {statusLabels[order.status] ?? order.status}
           </span>
+          {order.unmatched ? (
+            <span className={badgeWarning}>จับเมนูไม่ได้</span>
+          ) : null}
         </div>
         <time dateTime={sentAt} className={meta}>
           ล่าสุด {timestampFormat.format(new Date(sentAt))}
@@ -218,15 +218,8 @@ function OrderCard({ order }: { order: BoardOrder }) {
         )}
       </div>
 
-      <Link
-        className={
-          order.status === "draft"
-            ? `${buttonPrimary} w-full`
-            : `${buttonSecondary} w-full`
-        }
-        href={`/orders/${order.id}`}
-      >
-        {order.status === "draft" ? "แก้ไขและยืนยัน" : "ดูรายละเอียด"}
+      <Link className={`${buttonSecondary} w-full`} href={`/orders/${order.id}`}>
+        ดูรายละเอียด
       </Link>
     </li>
   );

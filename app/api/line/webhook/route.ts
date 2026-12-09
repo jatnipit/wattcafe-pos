@@ -1,9 +1,51 @@
+import { after } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { createServiceClient } from "@/src/db/supabase";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { requireEnv } from "@/src/env";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { runDailyPurge } from "@/src/orders/purge";
+
+/** รอให้หน้าต่างรวมข้อความ 10 วินาทีปิดก่อนเติมรายการ fallback */
+const INTAKE_WINDOW_MS = 10_000;
+const FINALIZE_DELAY_MS = INTAKE_WINDOW_MS + 250;
+/** เผื่อเวลาฐานข้อมูลคลาดไปเล็กน้อย ถ้ายังไม่ครบหน้าต่างให้ลองอีกครั้ง */
+const FINALIZE_RETRY_MS = 1_000;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * ปิดหน้าต่าง intake ของแต่ละใบหลังตอบ LINE ไปแล้ว
+ *
+ * ถ้าใบยังไม่ครบหน้าต่าง (ไม่ควรเกิด เพราะเรารอเกิน 10 วินาทีแล้ว)
+ * จะลองซ้ำหนึ่งครั้ง ข้อความถัดไปของใบเดียวกันจะตั้งเวลาใหม่เอง
+ */
+async function finalizeIntakeLater(
+  client: SupabaseClient,
+  orderIds: string[],
+): Promise<void> {
+  await wait(FINALIZE_DELAY_MS);
+
+  const store = createSupabaseMessageStore(client);
+
+  for (const orderId of orderIds) {
+    try {
+      let result = await store.finalizeIntake({ orderId });
+
+      if (result.outcome === "not_due") {
+        await wait(FINALIZE_RETRY_MS);
+        result = await store.finalizeIntake({ orderId });
+      }
+    } catch (error) {
+      // ข้อความถูกบันทึกและตอบ LINE แล้ว การปิดหน้าต่างพลาดต้องไม่ทำให้ webhook ล้ม
+      console.error("intake finalize failed", error);
+    }
+  }
+}
 
 /**
  * POST /api/line/webhook
@@ -22,6 +64,17 @@ export async function POST(request: Request): Promise<Response> {
       store: createSupabaseMessageStore(client),
       loadDictionary: () => loadMatchDictionary(client),
       runPurge: () => runDailyPurge(client),
+      scheduleIntakeFinalize: (orderIds) => {
+        try {
+          // ต้องเรียก after() ใน request scope ก่อนตอบ response
+          after(() => finalizeIntakeLater(client, orderIds));
+        } catch (error) {
+          // เทสต์เรียก POST ตรง ๆ นอก request scope ของ Next.js
+          if (process.env.NODE_ENV !== "test") {
+            console.error("could not schedule intake finalize", error);
+          }
+        }
+      },
     });
 
     return await handler(request);

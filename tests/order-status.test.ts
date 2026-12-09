@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
-import { getOrderForEdit, listRecentOrders } from "@/src/orders/queries";
+import { getOrderForEdit } from "@/src/orders/queries";
 
 import {
   CookieJar,
@@ -130,24 +130,6 @@ async function signedInUser(role: "staff" | "super_admin") {
   return { ...signed, appUserId: data.id as string };
 }
 
-async function confirmOrder(
-  jar: CookieJar,
-  id: string,
-  body: unknown,
-): Promise<Response> {
-  cookieState.store = jar;
-  const { POST } = await import("@/app/api/orders/[id]/confirm/route");
-
-  return POST(
-    new NextRequest(`http://localhost/api/orders/${id}/confirm`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id }) },
-  );
-}
-
 async function transition(
   jar: CookieJar,
   id: string,
@@ -166,16 +148,23 @@ async function transition(
   );
 }
 
-async function confirmedOrder(jar: CookieJar, eventId: string) {
+async function receivedOrder(eventId: string) {
+  // ไม่มีขั้นยืนยันแล้ว: ข้อความสร้าง Received ทันที (ADR-0010)
   await sendText("โกโก้ปั่น 1 แก้ว", eventId);
-  const draft = await latestOrder();
-  const response = await confirmOrder(jar, draft.id, {
-    version: draft.version,
-  });
-  expect(response.status).toBe(200);
-  return (await response.json()) as {
-    order: { id: string; version: number; status: string };
+  const order = await latestOrder();
+  return {
+    order: { id: order.id, version: order.version, status: order.status },
   };
+}
+
+/** จำลองใบร่างจาก flow เก่าเพื่อทดสอบว่า transition ไม่รับใบร่าง */
+async function makeDraft(orderId: string): Promise<void> {
+  await sql`
+    update public.orders
+       set status = 'draft',
+           confirmed_at = null
+     where id = ${orderId}
+  `;
 }
 
 beforeEach(async () => {
@@ -190,7 +179,7 @@ afterAll(async () => {
 describe("เดินสถานะออเดอร์", () => {
   it("Received → Preparing → Delivering → Delivered ทำงานตามลำดับและเก็บประวัติครบ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000001");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000001");
 
     const preparing = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -229,7 +218,6 @@ describe("เดินสถานะออเดอร์", () => {
 
     const history = await orderHistory(confirmed.order.id);
     expect(history.map((row) => `${row.from_status}->${row.to_status}`)).toEqual([
-      "draft->received",
       "received->preparing",
       "preparing->delivering",
       "delivering->delivered",
@@ -238,10 +226,10 @@ describe("เดินสถานะออเดอร์", () => {
     expect(history.every((row) => row.changed_at !== null)).toBe(true);
 
     const detail = await getOrderForEdit(client, confirmed.order.id);
-    expect(detail?.history).toHaveLength(4);
+    expect(detail?.history).toHaveLength(3);
     expect(detail?.history[0]).toMatchObject({
-      fromStatus: "draft",
-      toStatus: "received",
+      fromStatus: "received",
+      toStatus: "preparing",
       changedBy: staff.appUserId,
       changedByName: "ผู้ทดสอบสถานะ",
     });
@@ -249,7 +237,7 @@ describe("เดินสถานะออเดอร์", () => {
 
   it("ข้ามหรือย้อนสถานะได้ 409 และ version ไม่ขยับ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000002");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000002");
     const orderId = confirmed.order.id;
 
     const skip = await transition(staff.jar, orderId, {
@@ -291,12 +279,12 @@ describe("เดินสถานะออเดอร์", () => {
     const stored = await latestOrder();
     expect(stored.status).toBe("preparing");
     expect(stored.version).toBe(preparingBody.order.version);
-    expect(await orderHistory(orderId)).toHaveLength(2);
+    expect(await orderHistory(orderId)).toHaveLength(1);
   });
 
   it("สถานะปลายทางที่ไม่รู้จักได้ 422 และไม่เขียนประวัติ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000003");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000003");
 
     const response = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -304,13 +292,14 @@ describe("เดินสถานะออเดอร์", () => {
     });
 
     expect(response.status).toBe(422);
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(1);
+    expect(await orderHistory(confirmed.order.id)).toHaveLength(0);
   });
 
   it("ใบร่างเดินสถานะผ่าน transition ไม่ได้", async () => {
     const staff = await signedInUser("staff");
     await sendText("ชาไทย 1 แก้ว", "01HSTATUS00000000000000004");
     const draft = await latestOrder();
+    await makeDraft(draft.id);
 
     const response = await transition(staff.jar, draft.id, {
       version: draft.version,
@@ -322,13 +311,13 @@ describe("เดินสถานะออเดอร์", () => {
       error: { code: "invalid_transition" },
     });
 
-    const board = await listRecentOrders(client);
-    expect(board.map((order) => order.id)).toContain(draft.id);
+    const detail = await getOrderForEdit(client, draft.id);
+    expect(detail?.status).toBe("draft");
   });
 
   it("คนที่ใช้ version เก่าได้ 409 และสถานะของคนแรกไม่ถูกทับ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000005");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000005");
 
     const first = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -348,7 +337,7 @@ describe("เดินสถานะออเดอร์", () => {
 
     const stored = await latestOrder();
     expect(stored.status).toBe("preparing");
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(2);
+    expect(await orderHistory(confirmed.order.id)).toHaveLength(1);
   });
 });
 
@@ -356,10 +345,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
   it("Staff ยกเลิกได้ถึง Preparing", async () => {
     const staff = await signedInUser("staff");
 
-    const atReceived = await confirmedOrder(
-      staff.jar,
-      "01HSTATUS00000000000000006",
-    );
+    const atReceived = await receivedOrder("01HSTATUS00000000000000006");
     const cancelReceived = await transition(staff.jar, atReceived.order.id, {
       version: atReceived.order.version,
       status: "cancelled",
@@ -373,10 +359,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
     expect(receivedBody.order.cancelledAt).not.toBeNull();
     expect(receivedBody.order.cancelledReason).toBe("ลูกค้าเปลี่ยนใจ");
 
-    const atPreparing = await confirmedOrder(
-      staff.jar,
-      "01HSTATUS00000000000000007",
-    );
+    const atPreparing = await receivedOrder("01HSTATUS00000000000000007");
     const preparing = await transition(staff.jar, atPreparing.order.id, {
       version: atPreparing.order.version,
       status: "preparing",
@@ -394,7 +377,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
 
   it("Staff ยกเลิกที่ Delivering ไม่ได้ และได้ 403", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000008");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000008");
 
     const preparing = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -430,7 +413,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
   it("Super Admin ยกเลิกที่ Delivering ต้องมีเหตุผล และยกเลิกได้เมื่อมีเหตุผล", async () => {
     const staff = await signedInUser("staff");
     const admin = await signedInUser("super_admin");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000009");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000009");
 
     const preparing = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -459,7 +442,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
 
     const storedAfterFailure = await latestOrder();
     expect(storedAfterFailure.status).toBe("delivering");
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(3);
+    expect(await orderHistory(confirmed.order.id)).toHaveLength(2);
 
     const cancel = await transition(admin.jar, confirmed.order.id, {
       version: deliveringBody.order.version,
@@ -474,8 +457,8 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
     expect(cancelled.order.cancelledReason).toBe("ลูกค้าไม่รับสาย");
 
     const history = await orderHistory(confirmed.order.id);
-    expect(history).toHaveLength(4);
-    expect(history[3]).toMatchObject({
+    expect(history).toHaveLength(3);
+    expect(history[2]).toMatchObject({
       from_status: "delivering",
       to_status: "cancelled",
       changed_by: admin.appUserId,
@@ -487,7 +470,7 @@ describe("ยกเลิกออเดอร์ตามบทบาท", () =
 describe("สถานะสุดท้าย", () => {
   it("Delivered เปลี่ยนสถานะต่อไม่ได้", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000010");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000010");
 
     let version = confirmed.order.version;
     for (const status of ["preparing", "delivering", "delivered"] as const) {
@@ -511,12 +494,12 @@ describe("สถานะสุดท้าย", () => {
       });
     }
 
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(4);
+    expect(await orderHistory(confirmed.order.id)).toHaveLength(3);
   });
 
   it("Cancelled เปลี่ยนสถานะต่อไม่ได้", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000011");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000011");
 
     const cancel = await transition(staff.jar, confirmed.order.id, {
       version: confirmed.order.version,
@@ -531,7 +514,7 @@ describe("สถานะสุดท้าย", () => {
     });
 
     expect(attempt.status).toBe(409);
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(2);
+    expect(await orderHistory(confirmed.order.id)).toHaveLength(1);
   });
 
   it("ตอบ 401 เมื่อยังไม่ได้ล็อกอิน", async () => {
@@ -548,7 +531,7 @@ describe("สถานะสุดท้าย", () => {
 describe("กระดานเรียลไทม์", () => {
   it("ได้ event สถานะใหม่ภายใน 5 วินาทีเมื่อผู้ใช้ล็อกอิน", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await confirmedOrder(staff.jar, "01HSTATUS00000000000000012");
+    const confirmed = await receivedOrder("01HSTATUS00000000000000012");
 
     // หลัง supabase db reset ซึ่งรีสตาร์ต realtime container
     // channel จะแจ้ง SUBSCRIBED ก่อนที่ replication จะเชื่อมฐานข้อมูลเสร็จ

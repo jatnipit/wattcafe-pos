@@ -1,6 +1,10 @@
 import { parseWebhookPayload } from "@/src/line/events";
 import type { MatchDictionary } from "@/src/matching/types";
-import type { IntakeDeps, IntakeOutcome, MessageStore } from "@/src/messages/intake";
+import type {
+  IntakeDeps,
+  IntakeOutcome,
+  MessageStore,
+} from "@/src/messages/intake";
 import { intakeEvent } from "@/src/messages/intake";
 import { verifySignature } from "@/src/line/signature";
 
@@ -9,6 +13,13 @@ export type WebhookHandlerDeps = {
   store: MessageStore;
   /** เรียกครั้งเดียวต่อ webhook หลังตรวจลายเซ็นแล้ว */
   loadDictionary: () => Promise<MatchDictionary>;
+  /**
+   * ตั้งเวลาปิดหน้าต่าง intake หลังตอบ LINE แล้ว
+   *
+   * ต้องเรียกหลังประมวลผลข้อความและไม่ทำให้ webhook ล้มถ้าตั้งเวลาไม่ได้
+   * production ใช้ after() ของ Next.js เพื่อรอ ~10 วินาทีแล้วเรียก finalize
+   */
+  scheduleIntakeFinalize?: (orderIds: string[]) => void | Promise<void>;
   /**
    * รอบล้างข้อมูลรายวัน (ADR-0007)
    *
@@ -71,10 +82,14 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       if (payload.events.length > 0) {
         const dictionary = await deps.loadDictionary();
         const intakeDeps: IntakeDeps = { store: deps.store, dictionary };
+        const orderIds = new Set<string>();
 
         for (const event of payload.events) {
-          const outcome: IntakeOutcome = await intakeEvent(event, intakeDeps);
+          const result = await intakeEvent(event, intakeDeps);
+          const outcome: IntakeOutcome = result.outcome;
           summary[outcome] += 1;
+
+          if (result.orderId) orderIds.add(result.orderId);
         }
 
         // มีข้อความเข้ามาจริง (ใหม่หรือซ้ำ) = ถึงคิวล้างของวันนี้ถ้ายังไม่เคยล้าง
@@ -86,6 +101,17 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
           } catch (error) {
             // ข้อความถูกบันทึกแล้ว การล้างพลาดไม่ควรทำให้ LINE ส่งซ้ำทั้งชุด
             console.error("daily purge failed", error);
+          }
+        }
+
+        if (orderIds.size > 0 && deps.scheduleIntakeFinalize) {
+          try {
+            await deps.scheduleIntakeFinalize([...orderIds]);
+          } catch (error) {
+            // ข้อความถูกบันทึกแล้ว การตั้งเวลาปิดหน้าต่างพลาดไม่ควรทำให้ LINE ส่งซ้ำ
+            if (process.env.NODE_ENV !== "test") {
+              console.error("intake finalize scheduling failed", error);
+            }
           }
         }
       }

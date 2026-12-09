@@ -19,27 +19,50 @@ export type RecordIncomingResult = {
   messageId: string | null;
 };
 
-export type AttachToDraftInput = {
+export type AttachToOrderInput = {
   messageId: string;
   senderLineUserId: string;
   sentAt: Date;
   items: ProposedItem[];
 };
 
-export type AttachToDraftResult = {
+export type AttachToOrderResult = {
   orderId: string;
   created: boolean;
+};
+
+export type FinalizeIntakeInput = {
+  orderId: string;
+  /** ใช้ในเทสต์เพื่อจำลองเวลาที่หน้าต่างปิดแล้ว */
+  at?: Date;
+};
+
+export type FinalizeIntakeResult = {
+  outcome:
+    | "ok"
+    | "not_due"
+    | "already_finalized"
+    | "skipped"
+    | "not_found";
+  fallbackCreated: boolean;
 };
 
 export interface MessageStore {
   recordIncoming(input: RecordIncomingInput): Promise<RecordIncomingResult>;
   /**
-   * ต่อข้อความเข้ากับ Draft Order ตามหน้าต่าง 10 วินาที
+   * ต่อข้อความเข้ากับ Received Order ตามหน้าต่าง 10 วินาที
    *
    * ต้อง idempotent: เรียกซ้ำกับข้อความเดิมแล้วต้องไม่เพิ่มรายการซ้ำ
-   * และต้องเติม draft ให้ข้อความที่เคยบันทึกไว้แต่ยังไม่ถูกผูกได้ (heal)
+   * และต้องเติมใบให้ข้อความที่เคยบันทึกไว้แต่ยังไม่ถูกผูกได้ (heal)
    */
-  attachToDraft(input: AttachToDraftInput): Promise<AttachToDraftResult>;
+  attachToOrder(input: AttachToOrderInput): Promise<AttachToOrderResult>;
+  /**
+   * ปิดหน้าต่างรับข้อความของใบหนึ่งใบ
+   *
+   * ใบที่ยังไม่มีรายการจริงจะได้รายการ fallback จากข้อความต้นฉบับ
+   * เรียกซ้ำได้และต้องไม่เพิ่ม fallback ซ้ำ
+   */
+  finalizeIntake(input: FinalizeIntakeInput): Promise<FinalizeIntakeResult>;
 }
 
 export type IntakeDeps = {
@@ -50,14 +73,20 @@ export type IntakeDeps = {
 
 export type IntakeOutcome = "recorded" | "duplicate" | "ignored";
 
+export type IntakeEventResult = {
+  outcome: IntakeOutcome;
+  /** ใบที่ข้อความนี้ถูกต่อเข้า ใช้ตั้งเวลาปิดหน้าต่าง intake */
+  orderId: string | null;
+};
+
 /**
  * แปลง event ของ LINE หนึ่งอันเป็นข้อความในฐานข้อมูล
  *
  * รับเฉพาะข้อความตัวอักษร เพราะระบบนี้เก็บ "ข้อความที่ร้านส่งต่อ" เพื่อให้ร้านอ่าน
  * event อื่น (follow, sticker, รูป) ถูกเพิกเฉยโดยไม่เขียนอะไรลงฐานข้อมูล
  *
- * ทุกข้อความตัวอักษรถูกต่อเข้า Draft Order เสมอ แม้จะจับเมนูไม่ได้ (ADR-0006)
- * การจับคำเป็นเพียงข้อเสนอราคาให้ร้านตรวจ ไม่ใช่การยืนยัน
+ * ทุกข้อความตัวอักษรถูกต่อเข้า Received Order ทันที แม้จะจับเมนูไม่ได้ (ADR-0010)
+ * การจับคำเป็นเพียงข้อเสนอราคา ไม่มีการรอให้ร้านยืนยัน
  *
  * ไม่มีการเรียก LINE ขาออกเลย (ADR-0002, ADR-0006) จึงไม่ต้องมี channel access token
  * และไม่ต้องดึงโปรไฟล์ผู้ส่ง — เก็บเฉพาะ LINE id ไว้บนแถวข้อความ
@@ -65,18 +94,26 @@ export type IntakeOutcome = "recorded" | "duplicate" | "ignored";
 export async function intakeEvent(
   event: LineWebhookEvent,
   deps: IntakeDeps,
-): Promise<IntakeOutcome> {
-  if (event.type !== "message") return "ignored";
-  if (event.message?.type !== "text") return "ignored";
+): Promise<IntakeEventResult> {
+  if (event.type !== "message") {
+    return { outcome: "ignored", orderId: null };
+  }
+  if (event.message?.type !== "text") {
+    return { outcome: "ignored", orderId: null };
+  }
 
   const senderLineUserId = event.source?.userId;
   const body = event.message.text;
   const webhookEventId = event.webhookEventId;
 
-  if (!senderLineUserId || !body || !webhookEventId) return "ignored";
+  if (!senderLineUserId || !body || !webhookEventId) {
+    return { outcome: "ignored", orderId: null };
+  }
 
   const sentAt = new Date(event.timestamp);
-  if (Number.isNaN(sentAt.getTime())) return "ignored";
+  if (Number.isNaN(sentAt.getTime())) {
+    return { outcome: "ignored", orderId: null };
+  }
 
   const result = await deps.store.recordIncoming({
     webhookEventId,
@@ -86,18 +123,20 @@ export async function intakeEvent(
     sentAt,
   });
 
-  // event ซ้ำที่เคยบันทึกแล้วก็ยังต้องพยายามผูก draft
+  // event ซ้ำที่เคยบันทึกแล้วก็ยังต้องพยายามผูกใบ
   // เพราะคำขอก่อนหน้าอาจล้มหลัง insert ข้อความแต่ก่อนต่อเข้าใบ
-  if (result.messageId) {
-    const { items } = suggestItems(deps.dictionary, body);
-
-    await deps.store.attachToDraft({
-      messageId: result.messageId,
-      senderLineUserId,
-      sentAt,
-      items,
-    });
+  if (!result.messageId) {
+    return { outcome: result.status, orderId: null };
   }
 
-  return result.status;
+  const { items } = suggestItems(deps.dictionary, body);
+
+  const attached = await deps.store.attachToOrder({
+    messageId: result.messageId,
+    senderLineUserId,
+    sentAt,
+    items,
+  });
+
+  return { outcome: result.status, orderId: attached.orderId };
 }
