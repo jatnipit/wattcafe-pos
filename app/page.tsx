@@ -4,6 +4,7 @@ import { connection } from "next/server";
 
 import { requireViewer } from "@/src/auth/guards";
 import { createServiceClient } from "@/src/db/supabase";
+import { orderStatusLabels } from "@/src/orders/format";
 import { listRecentOrders, type BoardOrder } from "@/src/orders/queries";
 import {
   badgeWarning,
@@ -43,14 +44,6 @@ const moneyFormat = new Intl.NumberFormat("th-TH", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
-
-const statusLabels: Record<string, string> = {
-  received: "รับแล้ว",
-  preparing: "กำลังทำ",
-  delivering: "กำลังส่ง",
-  delivered: "ส่งแล้ว",
-  cancelled: "ยกเลิก",
-};
 
 /** เงินในฐานข้อมูลเป็นสตางค์ แสดงผลเป็นบาท */
 function formatMoney(satang: number): string {
@@ -143,7 +136,7 @@ function OrderCard({ order }: { order: BoardOrder }) {
             {order.orderNumber}
           </Link>
           <span className={orderStatusBadgeClass(order.status)}>
-            {statusLabels[order.status] ?? order.status}
+            {orderStatusLabels[order.status] ?? order.status}
           </span>
           {order.unmatched ? (
             <span className={badgeWarning}>จับเมนูไม่ได้</span>

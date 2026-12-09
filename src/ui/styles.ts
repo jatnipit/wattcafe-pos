@@ -85,7 +85,6 @@ export const choiceCard =
 export function orderStatusBadgeClass(status: string): string {
   switch (status) {
     case "received":
-    case "preparing":
       return badgeBrand;
     case "delivering":
       return badgeWarning;

@@ -17,12 +17,13 @@ import {
 /**
  * POST /api/orders/:id/transition
  *
- * body: { "version": 2, "status": "preparing", "reason": "..." }
+ * body: { "version": 2, "status": "delivering", "reason": "..." }
  *
- * เดินสถานะทีละขั้น received → preparing → delivering → delivered
+ * เดินสถานะทีละขั้น received → delivering → delivered
  * หรือยกเลิกด้วย status = "cancelled" ตามกติกา:
- * - Staff ยกเลิกได้ถึง preparing
+ * - Staff ยกเลิกได้ที่ received
  * - ที่ delivering ต้องเป็น Super Admin และต้องมี reason
+ * - ไม่มีสถานะ preparing ในสัญญาของ API
  *
  * ผู้ทำอ่านจาก session ไม่ใช่ body เพื่อไม่ให้ client ปลอมบทบาทได้
  */

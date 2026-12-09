@@ -3,7 +3,6 @@
 export const orderStatusLabels: Record<string, string> = {
   draft: "ร่าง",
   received: "รับแล้ว",
-  preparing: "กำลังทำ",
   delivering: "กำลังส่ง",
   delivered: "ส่งแล้ว",
   cancelled: "ยกเลิก",

@@ -20,21 +20,16 @@ type Props = {
 };
 
 type Advance = {
-  status: "preparing" | "delivering" | "delivered";
+  status: "delivering" | "delivered";
   label: string;
   busyLabel: string;
 };
 
 const ADVANCE_BY_STATUS: Record<string, Advance> = {
   received: {
-    status: "preparing",
-    label: "เริ่มทำ (Preparing)",
-    busyLabel: "กำลังเริ่มทำ...",
-  },
-  preparing: {
     status: "delivering",
-    label: "เริ่มส่ง (Delivering)",
-    busyLabel: "กำลังเริ่มส่ง...",
+    label: "พร้อมส่ง (Delivering)",
+    busyLabel: "กำลังอัปเดตสถานะ...",
   },
   delivering: {
     status: "delivered",
@@ -48,7 +43,7 @@ type TransitionResponse = {
 };
 
 function canCancel(status: string, viewerRole: Props["viewerRole"]): boolean {
-  if (status === "received" || status === "preparing") return true;
+  if (status === "received") return true;
   if (status === "delivering") return viewerRole === "super_admin";
   return false;
 }
@@ -109,13 +104,14 @@ export function OrderActions({ orderId, status, version, viewerRole }: Props) {
   }
 
   if (!advance && !showCancel) {
-    return (
-      <p className={noticeInfo}>
-        {status === "delivered"
-          ? "ออเดอร์นี้ส่งสำเร็จแล้ว เปลี่ยนสถานะต่อไม่ได้"
-          : "ออเดอร์นี้ถูกยกเลิกแล้ว เปลี่ยนสถานะต่อไม่ได้"}
-      </p>
-    );
+    const message =
+      status === "delivered"
+        ? "ออเดอร์นี้ส่งสำเร็จแล้ว เปลี่ยนสถานะต่อไม่ได้"
+        : status === "cancelled"
+          ? "ออเดอร์นี้ถูกยกเลิกแล้ว เปลี่ยนสถานะต่อไม่ได้"
+          : "ออเดอร์นี้อยู่ในสถานะที่เปลี่ยนต่อจากหน้านี้ไม่ได้";
+
+    return <p className={noticeInfo}>{message}</p>;
   }
 
   return (

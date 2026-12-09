@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       return jsonError(
         422,
         "invalid_status",
-        "สถานะต้องเป็น draft, received, preparing, delivering, delivered หรือ cancelled",
+        "สถานะต้องเป็น draft, received, delivering, delivered หรือ cancelled",
       );
     }
 

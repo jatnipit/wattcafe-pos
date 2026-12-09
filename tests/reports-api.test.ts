@@ -286,7 +286,7 @@ async function advanceToDelivered(
   let currentVersion = version;
   let status = "received";
 
-  for (const next of ["preparing", "delivering", "delivered"]) {
+  for (const next of ["delivering", "delivered"]) {
     const response = await transition(jar, id, {
       version: currentVersion,
       status: next,
@@ -512,6 +512,16 @@ describe("GET /api/reports/daily", () => {
     );
     expect(badStatus.status).toBe(422);
     expect(await badStatus.json()).toMatchObject({
+      error: { code: "invalid_status" },
+    });
+
+    // ไม่มี Preparing ในสัญญาของ API แล้ว (ticket 03)
+    const preparingStatus = await getReport(
+      { date: todayInBangkok(), status: "preparing" },
+      staff.jar,
+    );
+    expect(preparingStatus.status).toBe(422);
+    expect(await preparingStatus.json()).toMatchObject({
       error: { code: "invalid_status" },
     });
   });

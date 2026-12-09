@@ -72,17 +72,15 @@ export type OrderActor = {
   role: string;
 };
 
-/** สถานะที่รับเข้ามาได้; ฐานข้อมูลเป็นผู้ตัดสินว่าเดินจากสถานะปัจจุบันได้หรือไม่ */
-export const ORDER_STATUSES = [
-  "draft",
+/** สถานะปลายทางที่ API รับได้; ฐานข้อมูลเป็นผู้ตัดสินว่าเดินจากสถานะปัจจุบันได้หรือไม่ */
+export const TRANSITION_STATUSES = [
   "received",
-  "preparing",
   "delivering",
   "delivered",
   "cancelled",
 ] as const;
 
-export type TransitionStatus = (typeof ORDER_STATUSES)[number];
+export type TransitionStatus = (typeof TRANSITION_STATUSES)[number];
 
 export class InvalidOrderError extends Error {
   constructor(message: string) {
@@ -530,7 +528,7 @@ export async function confirmDraftOrder(
 function parseTransitionStatus(value: unknown): TransitionStatus {
   if (
     typeof value !== "string" ||
-    !ORDER_STATUSES.includes(value as TransitionStatus)
+    !TRANSITION_STATUSES.includes(value as TransitionStatus)
   ) {
     throw new InvalidOrderError(
       "สถานะปลายทางต้องเป็นสถานะของออเดอร์ที่รู้จัก",

@@ -15,7 +15,6 @@ import type { PaymentMethod, PaymentStatus } from "@/src/orders/payment";
 export const reportStatuses = [
   "draft",
   "received",
-  "preparing",
   "delivering",
   "delivered",
   "cancelled",
