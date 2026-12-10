@@ -10,7 +10,11 @@ import {
   formatTimestamp,
   orderStatusLabels,
 } from "@/src/orders/format";
-import { getOrderForEdit, type EditableOrder } from "@/src/orders/queries";
+import {
+  getOrderForEdit,
+  listMenuChoices,
+  type EditableOrder,
+} from "@/src/orders/queries";
 import { isOrderId } from "@/src/orders/service";
 import {
   badgeWarning,
@@ -30,6 +34,7 @@ import {
 } from "@/src/ui/styles";
 
 import { OrderActions } from "./order-actions";
+import { OrderEditor } from "./order-editor";
 import { PaymentPanel } from "./payment-panel";
 
 export default function OrderPage({ params }: PageProps<"/orders/[id]">) {
@@ -57,6 +62,9 @@ async function OrderContent({
   const order = await getOrderForEdit(client, id);
 
   if (!order) notFound();
+
+  const editable = order.status === "received";
+  const menus = editable ? await listMenuChoices(client) : [];
 
   return (
     <>
@@ -106,7 +114,11 @@ async function OrderContent({
         </p>
       ) : null}
 
-      <ReadOnlyOrder order={order} viewerRole={viewer.role} />
+      {editable ? (
+        <OrderEditor key={order.version} order={order} menus={menus} />
+      ) : (
+        <ReadOnlyOrder order={order} viewerRole={viewer.role} />
+      )}
     </>
   );
 }

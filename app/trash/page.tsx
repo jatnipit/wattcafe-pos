@@ -58,11 +58,12 @@ async function TrashContent() {
         <div className="flex flex-col gap-2">
           <h1 className={h1}>ถังขยะ</h1>
           <p className={lede}>
-            ใบร่างที่ร้านลบเอง · กู้คืนได้จนถึงรอบล้างถัดไป
+            ใบที่ร้านลบเอง · กู้คืนได้ภายใน 45 วัน
           </p>
           <p className={meta}>
             รอบล้างทำงานเมื่อมีข้อความแรกของแต่ละวันเข้ามา ไม่ใช่เที่ยงคืนเป๊ะ ·
-            ใบที่ยืนยันแล้วลบไม่ได้ ต้องใช้การยกเลิกแทน
+            ใบจะเริ่มมีสิทธิ์ถูกล้างเมื่อครบ 45 วัน ·
+            ใบที่เริ่มส่งหรือจบแล้วลบไม่ได้ ต้องใช้การยกเลิกแทน
           </p>
         </div>
         <AppNav role={viewer.role} current="/trash" />
@@ -108,7 +109,7 @@ function TrashCard({ order }: { order: TrashedOrder }) {
       </div>
 
       <p className={noticeWarning}>
-        จะถูกล้างถาวรในรอบล้างถัดไป หลัง 00:00 น. ของวันที่{" "}
+        จะเริ่มมีสิทธิ์ถูกล้างเมื่อครบ 45 วัน คือรอบล้างแรกหลังวันที่{" "}
         {formatPurgeEligibleAt(order.deletedAt)}
       </p>
 

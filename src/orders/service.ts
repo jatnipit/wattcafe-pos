@@ -112,6 +112,29 @@ export class OrderNotDraftError extends Error {
   }
 }
 
+export class OrderNotEditableError extends Error {
+  constructor(message = "แก้ได้เฉพาะออเดอร์ที่ยังไม่เริ่มส่ง") {
+    super(message);
+    this.name = "OrderNotEditableError";
+  }
+}
+
+export class OrderNotDeletableError extends Error {
+  constructor(
+    message = "ลบได้เฉพาะออเดอร์ที่ยังไม่เริ่มส่ง ใช้การยกเลิกแทน",
+  ) {
+    super(message);
+    this.name = "OrderNotDeletableError";
+  }
+}
+
+export class OrderNotRestorableError extends Error {
+  constructor(message = "กู้คืนได้เฉพาะออเดอร์ที่ยังไม่เริ่มส่ง") {
+    super(message);
+    this.name = "OrderNotRestorableError";
+  }
+}
+
 export class OrderNotDeletedError extends Error {
   constructor(message = "ออเดอร์นี้ไม่ได้อยู่ในถังขยะ") {
     super(message);
@@ -402,10 +425,7 @@ function readOutcome(data: unknown): WriteOutcome {
   return data as WriteOutcome;
 }
 
-function unwrap(
-  data: unknown,
-  notDraftMessage?: string,
-): SavedOrder {
+function unwrap(data: unknown): SavedOrder {
   const result = readOutcome(data);
 
   if (result.outcome === "not_found") {
@@ -418,7 +438,16 @@ function unwrap(
     throw new OrderNotDeletedError();
   }
   if (result.outcome === "not_draft") {
-    throw new OrderNotDraftError(notDraftMessage);
+    throw new OrderNotDraftError();
+  }
+  if (result.outcome === "not_editable") {
+    throw new OrderNotEditableError();
+  }
+  if (result.outcome === "not_deletable") {
+    throw new OrderNotDeletableError();
+  }
+  if (result.outcome === "not_restorable") {
+    throw new OrderNotRestorableError();
   }
   if (result.outcome === "invalid_transition") {
     throw new InvalidTransitionError();
@@ -473,8 +502,8 @@ export async function createManualOrder(
   return unwrap(data);
 }
 
-/** PATCH /api/orders/:id — แทนที่รายการและข้อมูลหัวใบของออเดอร์ร่าง */
-export async function updateDraftOrder(
+/** PATCH /api/orders/:id — แทนที่รายการและข้อมูลหัวใบของออเดอร์ที่ยังไม่เริ่มส่ง */
+export async function updateOrder(
   service: SupabaseClient,
   orderId: string,
   body: unknown,
@@ -488,7 +517,7 @@ export async function updateDraftOrder(
   const fields = parseFields(record);
   const items = parseOrderItems(record.items);
 
-  const { data, error } = await service.rpc("update_draft_order", {
+  const { data, error } = await service.rpc("update_editable_order", {
     p_order_id: orderId,
     p_expected_version: version,
     p_customer_name: fields.customerName,
@@ -668,8 +697,8 @@ export async function recordOrderPayment(
   return unwrapPayment(data);
 }
 
-/** DELETE /api/orders/:id — ย้ายใบร่างเข้าถังขยะ (กู้คืนได้) */
-export async function deleteDraftOrder(
+/** DELETE /api/orders/:id — ย้ายใบที่ยังไม่เริ่มส่งเข้าถังขยะ (กู้คืนได้) */
+export async function deleteOrder(
   service: SupabaseClient,
   orderId: string,
   body: unknown,
@@ -680,31 +709,28 @@ export async function deleteDraftOrder(
 
   const version = parseVersion((body as Record<string, unknown>).version);
 
-  const { data, error } = await service.rpc("delete_draft_order", {
+  const { data, error } = await service.rpc("move_order_to_trash", {
     p_order_id: orderId,
     p_expected_version: version,
   });
 
   if (error) throw error;
 
-  return unwrap(
-    data,
-    "ออเดอร์ที่ยืนยันแล้วลบไม่ได้ ใช้การยกเลิกแทน",
-  );
+  return unwrap(data);
 }
 
 /** POST /api/orders/:id/restore — นำใบกลับจากถังขยะพร้อมรายการเดิม */
-export async function restoreDraftOrder(
+export async function restoreOrder(
   service: SupabaseClient,
   orderId: string,
 ): Promise<SavedOrder> {
-  const { data, error } = await service.rpc("restore_draft_order", {
+  const { data, error } = await service.rpc("restore_trashed_order", {
     p_order_id: orderId,
   });
 
   if (error) throw error;
 
-  return unwrap(data, "ออเดอร์นี้ไม่ใช่ใบร่าง จึงกู้คืนไม่ได้");
+  return unwrap(data);
 }
 
 export function isOrderId(value: string): boolean {

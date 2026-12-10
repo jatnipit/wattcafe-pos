@@ -7,8 +7,8 @@ import {
   isOrderId,
   OrderNotFoundError,
   OrderNotDeletedError,
-  OrderNotDraftError,
-  restoreDraftOrder,
+  OrderNotRestorableError,
+  restoreOrder,
 } from "@/src/orders/service";
 
 /**
@@ -30,7 +30,7 @@ export async function POST(
   }
 
   try {
-    const order = await restoreDraftOrder(createServiceClient(), id);
+    const order = await restoreOrder(createServiceClient(), id);
     return NextResponse.json({ order });
   } catch (error) {
     if (error instanceof OrderNotFoundError) {
@@ -39,8 +39,8 @@ export async function POST(
     if (error instanceof OrderNotDeletedError) {
       return jsonError(409, "not_deleted", error.message);
     }
-    if (error instanceof OrderNotDraftError) {
-      return jsonError(409, "not_draft", error.message);
+    if (error instanceof OrderNotRestorableError) {
+      return jsonError(409, "not_restorable", error.message);
     }
     throw error;
   }

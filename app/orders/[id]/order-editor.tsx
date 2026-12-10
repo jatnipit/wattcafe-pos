@@ -12,7 +12,6 @@ import {
 import type { EditableOrder, MenuChoice } from "@/src/orders/queries";
 import {
   buttonDanger,
-  buttonPrimary,
   buttonSecondary,
   buttonSecondaryCompact,
   buttonDangerCompact,
@@ -90,9 +89,7 @@ export function OrderEditor({
   const [items, setItems] = useState<DraftItem[]>(() =>
     order.items.map(toDraftItem),
   );
-  const [busy, setBusy] = useState<"save" | "confirm" | "delete" | null>(
-    null,
-  );
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -201,41 +198,10 @@ export function OrderEditor({
     }
   }
 
-  async function handleConfirm() {
-    setBusy("confirm");
-    setError(null);
-    setNotice(null);
-
-    try {
-      const nextVersion = await persist();
-      if (nextVersion === null) return;
-
-      const response = await fetch(`/api/orders/${order.id}/confirm`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: nextVersion }),
-      });
-
-      const data = (await response.json()) as ApiResponse;
-
-      if (!response.ok) {
-        setError(data.error?.message ?? "ยืนยันออเดอร์ไม่สำเร็จ");
-        return;
-      }
-
-      router.push("/");
-      router.refresh();
-    } catch {
-      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function handleDelete() {
     if (
       !window.confirm(
-        "ย้ายออเดอร์นี้ไปถังขยะ? ใบจะหายจากกระดานแต่กู้คืนได้จนถึงรอบล้างถัดไป",
+        "ย้ายออเดอร์นี้ไปถังขยะ? ใบจะหายจากกระดานแต่กู้คืนได้ภายใน 45 วัน",
       )
     ) {
       return;
@@ -337,8 +303,7 @@ export function OrderEditor({
 
         {items.length === 0 ? (
           <p className={emptyState}>
-            ยังไม่มีรายการ · ตอนยืนยันระบบจะเติมรายการเดียวจากข้อความต้นฉบับ
-            ด้วยราคาเริ่มต้น
+            ยังไม่มีรายการ · เพิ่มรายการก่อนบันทึกเพื่อให้ยอดรวมถูกต้อง
           </p>
         ) : (
           <ul className="flex flex-col gap-4">
@@ -457,8 +422,7 @@ export function OrderEditor({
           <span className={totalText}>{formatMoney(total)}</span>
         </div>
         <p className={metaSoft}>
-          รายการที่เว้นราคาว่างจะถูกเติมด้วยราคาเริ่มต้น
-          (ราคาฐานต่ำสุดของเมนูที่เปิดขาย) ตอนกดยืนยัน
+          ราคาที่เว้นว่างจะไม่ถูกนับในยอดรวมจนกว่าจะกรอกครบ
         </p>
       </section>
 
@@ -482,17 +446,7 @@ export function OrderEditor({
           disabled={busy !== null}
           className={`${buttonSecondary} w-full sm:w-auto`}
         >
-          {busy === "save" ? "กำลังบันทึก..." : "บันทึกไว้ก่อน"}
-        </button>
-
-        <button
-          suppressHydrationWarning
-          type="button"
-          onClick={handleConfirm}
-          disabled={busy !== null}
-          className={`${buttonPrimary} w-full sm:w-auto`}
-        >
-          {busy === "confirm" ? "กำลังยืนยัน..." : "ยืนยันออเดอร์"}
+          {busy === "save" ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
         </button>
 
         <button
@@ -507,7 +461,7 @@ export function OrderEditor({
       </div>
 
       <p className={metaSoft}>
-        ใบที่ย้ายไปถังขยะยังกู้คืนได้จนถึงรอบล้างถัดไป
+        ใบที่ย้ายไปถังขยะยังกู้คืนได้ภายใน 45 วัน
         และจะไม่ถูกนับบนกระดานหรือยอดขาย
       </p>
     </div>

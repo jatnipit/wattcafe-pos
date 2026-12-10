@@ -278,13 +278,13 @@ describe("POST /api/orders", () => {
 });
 
 describe("PATCH /api/orders/:id", () => {
-  it("แก้ราคาแล้วยืนยัน เก็บราคาที่แก้และเมนูต้นแบบไม่เปลี่ยน", async () => {
+  it("แก้รายการ ราคา ตัวเลือก และชื่อลูกค้าของใบ Received ได้", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("โกโก้ปั่น 2 แก้ว", "01HORDERAPI0000000000000001");
 
     const order = await latestOrder();
-    await makeDraft(order.id);
+    expect(order.status).toBe("received");
     const [original] = await orderItems(order.id);
     const [menuBefore] = await sql<{ base_price: number }[]>`
       select base_price from public.menus where name = 'โกโก้'
@@ -292,12 +292,14 @@ describe("PATCH /api/orders/:id", () => {
 
     const patch = await patchOrder(signed.jar, order.id, {
       version: order.version,
+      customerName: "ป้าแดง",
+      note: "ไม่หวาน",
       items: [
         {
           menuId: original.menu_id,
           messageId: original.message_id,
           name: original.name,
-          quantity: original.quantity,
+          quantity: 2,
           unitPrice: 4500,
           options: [{ name: "ปั่น" }],
         },
@@ -305,18 +307,20 @@ describe("PATCH /api/orders/:id", () => {
     });
 
     expect(patch.status).toBe(200);
-    const patched = (await patch.json()) as { order: { version: number } };
-    expect(patched.order.version).toBe(order.version + 1);
-
-    const confirm = await confirmOrder(signed.jar, order.id, {
-      version: patched.order.version,
+    const patched = (await patch.json()) as {
+      order: {
+        version: number;
+        status: string;
+        customerName: string | null;
+        note: string | null;
+      };
+    };
+    expect(patched.order).toMatchObject({
+      version: order.version + 1,
+      status: "received",
+      customerName: "ป้าแดง",
+      note: "ไม่หวาน",
     });
-
-    expect(confirm.status).toBe(200);
-
-    const confirmed = await latestOrder();
-    expect(confirmed.status).toBe("received");
-    expect(confirmed.confirmed_at).not.toBeNull();
 
     const items = await orderItems(order.id);
     expect(items).toHaveLength(1);
@@ -327,6 +331,7 @@ describe("PATCH /api/orders/:id", () => {
       line_total: 9000,
       message_id: original.message_id,
     });
+    expect(items[0].options_snapshot).toEqual([{ name: "ปั่น" }]);
 
     const [menuAfter] = await sql<{ base_price: number }[]>`
       select base_price from public.menus where name = 'โกโก้'
@@ -334,13 +339,12 @@ describe("PATCH /api/orders/:id", () => {
     expect(menuAfter.base_price).toBe(menuBefore.base_price);
   });
 
-  it("ยอดรวมบนกระดานคำนวณจากรายการที่ร้านยืนยัน", async () => {
+  it("ยอดรวมบนกระดานคำนวณจากรายการที่แก้บนใบ Received", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("โกโก้ปั่น 1 แก้ว", "01HORDERAPI0000000000000002");
 
     const order = await latestOrder();
-    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
 
     const patch = await patchOrder(signed.jar, order.id, {
@@ -354,11 +358,7 @@ describe("PATCH /api/orders/:id", () => {
         },
       ],
     });
-    const patched = (await patch.json()) as { order: { version: number } };
-
-    await confirmOrder(signed.jar, order.id, {
-      version: patched.order.version,
-    });
+    expect(patch.status).toBe(200);
 
     const board = await listRecentOrders(client);
     expect(board).toHaveLength(1);
@@ -372,7 +372,6 @@ describe("PATCH /api/orders/:id", () => {
     await sendText("ชาไทย 1 แก้ว", "01HORDERAPI0000000000000003");
 
     const order = await latestOrder();
-    await makeDraft(order.id);
     const [original] = await orderItems(order.id);
 
     const first = await patchOrder(signed.jar, order.id, {
@@ -410,21 +409,27 @@ describe("PATCH /api/orders/:id", () => {
     expect(items[0]).toMatchObject({ quantity: 1, unit_price: 5000 });
   });
 
-  it("แก้ใบที่ยืนยันแล้วไม่ได้ และได้ 409 not_draft", async () => {
+  it("แก้ใบที่เริ่มส่งแล้วไม่ได้ และได้ 409 not_editable", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("กาแฟ 1 แก้ว", "01HORDERAPI0000000000000004");
 
     const order = await latestOrder();
+    await sql`
+      update public.orders
+         set status = 'delivering',
+             version = version + 1
+       where id = ${order.id}
+    `;
 
     const patch = await patchOrder(signed.jar, order.id, {
-      version: order.version,
+      version: order.version + 1,
       items: [],
     });
 
     expect(patch.status).toBe(409);
     expect(await patch.json()).toMatchObject({
-      error: { code: "not_draft" },
+      error: { code: "not_editable" },
     });
   });
 

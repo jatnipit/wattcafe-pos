@@ -193,8 +193,8 @@ afterAll(async () => {
 describe("รอบล้างข้อมูลรายวัน", () => {
   it("webhook แรกของวันรันล้างและบันทึก purge_runs; webhook ถัดไปข้าม", async () => {
     const firstTrash = await insertOrder({
-      createdAt: daysAgo(3),
-      deletedAt: daysAgo(1),
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
     });
 
     const first = await sendText("purge-webhook-1", "โกโก้ปั่น 1 แก้ว");
@@ -209,8 +209,8 @@ describe("รอบล้างข้อมูลรายวัน", () => {
 
     // ข้อมูลที่เพิ่งเข้าเงื่อนไขหลังรอบแรกต้องรอถึงรอบของพรุ่งนี้
     const laterTrash = await insertOrder({
-      createdAt: daysAgo(3),
-      deletedAt: daysAgo(1),
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
     });
 
     const second = await sendText("purge-webhook-2", "ชาไทยเย็น 1 แก้ว");
@@ -221,8 +221,8 @@ describe("รอบล้างข้อมูลรายวัน", () => {
 
   it("dry-run รายงานจำนวนแยกหมวดโดยไม่ลบและไม่บันทึก purge_runs", async () => {
     const trash = await insertOrder({
-      createdAt: daysAgo(2),
-      deletedAt: daysAgo(1),
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
     });
     const oldDraft = await insertOrder({ createdAt: daysAgo(46) });
     await insertItem(oldDraft);
@@ -356,10 +356,14 @@ describe("รอบล้างข้อมูลรายวัน", () => {
     expect(after.sales.map((order) => order.id)).toEqual([paidNow]);
   });
 
-  it("ลบออเดอร์ในถังขยะเฉพาะที่ deleted_at ก่อนเริ่มวันนี้", async () => {
+  it("ลบออเดอร์ในถังขยะเฉพาะที่ deleted_at ครบ 45 วัน", async () => {
     const oldTrash = await insertOrder({
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
+    });
+    const recentTrash = await insertOrder({
       createdAt: new Date(),
-      deletedAt: daysAgo(1),
+      deletedAt: daysAgo(44),
     });
     const todayTrash = await insertOrder({
       createdAt: new Date(),
@@ -369,13 +373,14 @@ describe("รอบล้างข้อมูลรายวัน", () => {
     await runDailyPurge(client);
 
     expect(await orderExists(oldTrash)).toBe(false);
+    expect(await orderExists(recentTrash)).toBe(true);
     expect(await orderExists(todayTrash)).toBe(true);
   });
 
   it("คำขอตรวจสอบ webhook ที่ไม่มี event ไม่รันงานล้าง", async () => {
     const trash = await insertOrder({
-      createdAt: daysAgo(3),
-      deletedAt: daysAgo(1),
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
     });
 
     const response = await webhook()(
@@ -392,8 +397,8 @@ describe("รอบล้างข้อมูลรายวัน", () => {
 
   it("event ที่ไม่ใช่ข้อความไม่ทำให้รอบล้างทำงาน", async () => {
     const trash = await insertOrder({
-      createdAt: daysAgo(3),
-      deletedAt: daysAgo(1),
+      createdAt: daysAgo(60),
+      deletedAt: daysAgo(46),
     });
 
     const follow = {

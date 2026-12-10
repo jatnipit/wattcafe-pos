@@ -15,6 +15,7 @@ import {
   purgeEligibleAt,
   startOfBangkokDay,
 } from "@/src/orders/retention";
+import { getDailyReport, todayInBangkok } from "@/src/reports/daily";
 
 import {
   CookieJar,
@@ -118,16 +119,6 @@ async function orderItems(orderId: string): Promise<ItemRow[]> {
   `;
 }
 
-/** ถังขยะยังรับเฉพาะใบร่างจาก flow เก่า (ADR-0007, ticket 02) */
-async function makeDraft(orderId: string): Promise<void> {
-  await sql`
-    update public.orders
-       set status = 'draft',
-           confirmed_at = null
-     where id = ${orderId}
-  `;
-}
-
 async function signedInUser(role: "staff" | "super_admin") {
   const account = await createAuthUser({});
   const { error } = await createAdminClient().from("users").insert({
@@ -182,16 +173,14 @@ afterAll(async () => {
 });
 
 describe("DELETE /api/orders/:id", () => {
-  it("ย้ายใบร่างเข้าถังขยะ ใบหายจากกระดานแต่อยู่ในถังขยะ", async () => {
+  it("ย้ายใบ Received เข้าถังขยะ ใบหายจากกระดานแต่อยู่ในถังขยะ", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("โกโก้ปั่น 1 แก้ว", "01HTRASH000000000000000001");
     const order = await latestOrder();
+    expect(order.status).toBe("received");
 
-    // ข้อความสร้าง Received ทันที จึงขึ้นกระดานก่อนถูกจำลองเป็นใบร่างเก่า
     expect(await listRecentOrders(client)).toHaveLength(1);
-
-    await makeDraft(order.id);
 
     const response = await deleteOrder(signed.jar, order.id, {
       version: order.version,
@@ -199,10 +188,11 @@ describe("DELETE /api/orders/:id", () => {
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      order: { deletedAt: string | null; version: number };
+      order: { deletedAt: string | null; version: number; status: string };
     };
     expect(body.order.deletedAt).not.toBeNull();
     expect(body.order.version).toBe(order.version + 1);
+    expect(body.order.status).toBe("received");
 
     const deleted = await sql<OrderRow[]>`
       select id, order_number, status, version, deleted_at
@@ -215,6 +205,7 @@ describe("DELETE /api/orders/:id", () => {
     expect(trash).toHaveLength(1);
     expect(trash[0]).toMatchObject({
       id: order.id,
+      status: "received",
       itemCount: 1,
       total: 4000,
     });
@@ -225,7 +216,6 @@ describe("DELETE /api/orders/:id", () => {
 
     await sendText("ชาไทย 1 แก้ว", "01HTRASH000000000000000002");
     const order = await latestOrder();
-    await makeDraft(order.id);
 
     const response = await deleteOrder(signed.jar, order.id, {
       version: order.version + 1,
@@ -243,29 +233,41 @@ describe("DELETE /api/orders/:id", () => {
     expect(row.deleted_at).toBeNull();
   });
 
-  it("ลบออเดอร์ที่ยืนยันแล้วไม่ได้ และบอกให้ใช้การยกเลิกแทน", async () => {
+  it("ลบใบ Delivering/Delivered/Cancelled ไม่ได้ และบอกให้ใช้การยกเลิกแทน", async () => {
     const signed = await signedInUser("staff");
 
-    await sendText("กาแฟ 1 แก้ว", "01HTRASH000000000000000003");
-    const order = await latestOrder();
+    const cases = [
+      { status: "delivering", eventId: "01HTRASH000000000000000031" },
+      { status: "delivered", eventId: "01HTRASH000000000000000032" },
+      { status: "cancelled", eventId: "01HTRASH000000000000000033" },
+    ] as const;
 
-    // ข้อความสร้าง Received ทันที จึงลบไม่ได้โดยไม่ต้องยืนยันก่อน
-    const response = await deleteOrder(signed.jar, order.id, {
-      version: order.version,
-    });
+    for (const { status, eventId } of cases) {
+      await sendText("กาแฟ 1 แก้ว", eventId);
+      const order = await latestOrder();
+      await sql`
+        update public.orders
+           set status = ${status}::public.order_status
+         where id = ${order.id}
+      `;
 
-    expect(response.status).toBe(409);
-    const body = (await response.json()) as {
-      error: { code: string; message: string };
-    };
-    expect(body.error.code).toBe("not_draft");
-    expect(body.error.message).toContain("ยกเลิก");
+      const response = await deleteOrder(signed.jar, order.id, {
+        version: order.version,
+      });
 
-    const [row] = await sql<OrderRow[]>`
-      select id, order_number, status, version, deleted_at
-      from public.orders where id = ${order.id}
-    `;
-    expect(row.deleted_at).toBeNull();
+      expect(response.status).toBe(409);
+      const body = (await response.json()) as {
+        error: { code: string; message: string };
+      };
+      expect(body.error.code).toBe("not_deletable");
+      expect(body.error.message).toContain("ยกเลิก");
+
+      const [row] = await sql<OrderRow[]>`
+        select id, order_number, status, version, deleted_at
+        from public.orders where id = ${order.id}
+      `;
+      expect(row.deleted_at).toBeNull();
+    }
   });
 
   it("ตอบ 401 เมื่อยังไม่ได้ล็อกอิน", async () => {
@@ -280,12 +282,11 @@ describe("DELETE /api/orders/:id", () => {
 });
 
 describe("POST /api/orders/:id/restore", () => {
-  it("กู้คืนแล้วใบกลับมาบนกระดานพร้อมรายการและสถานะเดิม", async () => {
+  it("กู้คืนใบ Received แล้วกลับมาบนกระดานพร้อมรายการและสถานะเดิม", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("ชาเขียว 2 แก้ว", "01HTRASH000000000000000004");
     const order = await latestOrder();
-    await makeDraft(order.id);
     const itemsBefore = await orderItems(order.id);
 
     const deleted = await deleteOrder(signed.jar, order.id, {
@@ -300,9 +301,8 @@ describe("POST /api/orders/:id/restore", () => {
       order: { deletedAt: string | null; status: string };
     };
     expect(body.order.deletedAt).toBeNull();
-    expect(body.order.status).toBe("draft");
+    expect(body.order.status).toBe("received");
 
-    // ใบร่างเก่าไม่ขึ้นกระดาน (ADR-0010) แต่ยังอยู่ในฐานข้อมูลพร้อมรายการเดิม
     const itemsAfter = await orderItems(order.id);
     expect(itemsAfter.map((item) => item.name)).toEqual(
       itemsBefore.map((item) => item.name),
@@ -311,7 +311,7 @@ describe("POST /api/orders/:id/restore", () => {
       itemsBefore.map((item) => item.quantity),
     );
 
-    expect(await listRecentOrders(client)).toHaveLength(0);
+    expect(await listRecentOrders(client)).toHaveLength(1);
     expect(await listTrashedOrders(client)).toHaveLength(0);
   });
 
@@ -320,7 +320,6 @@ describe("POST /api/orders/:id/restore", () => {
 
     await sendText("นมสด 1 แก้ว", "01HTRASH000000000000000005");
     const order = await latestOrder();
-    await makeDraft(order.id);
 
     await deleteOrder(signed.jar, order.id, { version: order.version });
 
@@ -348,6 +347,34 @@ describe("POST /api/orders/:id/restore", () => {
     });
   });
 
+  it("กู้คืนใบที่เริ่มส่งหรือจบแล้วไม่ได้ แม้จะถูกทำเครื่องหมายลบในฐานข้อมูล", async () => {
+    const signed = await signedInUser("staff");
+
+    const cases = [
+      { status: "delivering", eventId: "01HTRASH000000000000000061" },
+      { status: "delivered", eventId: "01HTRASH000000000000000062" },
+      { status: "cancelled", eventId: "01HTRASH000000000000000063" },
+    ] as const;
+
+    for (const { status, eventId } of cases) {
+      await sendText("ลาเต้ 1 แก้ว", eventId);
+      const order = await latestOrder();
+      await sql`
+        update public.orders
+           set status = ${status}::public.order_status,
+               deleted_at = now()
+         where id = ${order.id}
+      `;
+
+      const response = await restoreOrder(signed.jar, order.id);
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: { code: "not_restorable" },
+      });
+    }
+  });
+
   it("ตอบ 401 เมื่อยังไม่ได้ล็อกอิน", async () => {
     const response = await restoreOrder(
       new CookieJar(),
@@ -364,7 +391,6 @@ describe("ถังขยะกับข้อความใหม่และ�
 
     await sendText("โกโก้ปั่น 1 แก้ว", "01HTRASH000000000000000007");
     const first = await latestOrder();
-    await makeDraft(first.id);
 
     await deleteOrder(signed.jar, first.id, { version: first.version });
 
@@ -399,52 +425,74 @@ describe("ถังขยะกับข้อความใหม่และ�
     expect(await listTrashedOrders(client)).toEqual([]);
   });
 
-  it("ลบตอน 23:59 แล้วยังกู้คืนได้ก่อนรอบล้างของวันรุ่งขึ้น", async () => {
+  it("ใบที่ลบแล้วไม่โผล่บนกระดานหรือในรายงาน แม้จะชำระเงินแล้ว", async () => {
+    const signed = await signedInUser("staff");
+
+    await sendText("อเมริกาโน่ 1 แก้ว", "01HTRASH000000000000000010");
+    const order = await latestOrder();
+
+    await sql`
+      insert into public.payment (order_id, status, method, paid_at)
+      values (
+        ${order.id},
+        'paid'::public.payment_status,
+        'cash'::public.payment_method,
+        now()
+      )
+    `;
+
+    await deleteOrder(signed.jar, order.id, { version: order.version });
+
+    expect(await listRecentOrders(client)).toHaveLength(0);
+
+    const report = await getDailyReport(client, { date: todayInBangkok() });
+    expect(report.sales).toHaveLength(0);
+    expect(report.summary.salesTotal).toBe(0);
+    expect(report.summary.trashedCount).toBe(1);
+  });
+
+  it("ลบแล้วยังกู้คืนได้ก่อนครบ 45 วัน", async () => {
     const signed = await signedInUser("staff");
 
     await sendText("อเมริกาโน่ 1 แก้ว", "01HTRASH000000000000000009");
     const order = await latestOrder();
-    await makeDraft(order.id);
 
     await deleteOrder(signed.jar, order.id, { version: order.version });
 
-    // จำลองว่าใบถูกลบตอน 23:59 ตามเวลาไทย
+    // จำลองว่าใกล้ครบกำหนดล้างแต่ยังไม่ถึง 45 วัน
     await sql`
       update public.orders
-         set deleted_at = '2026-12-05T23:59:00+07:00'::timestamptz
+         set deleted_at = now() - interval '44 days'
        where id = ${order.id}
     `;
-
-    const lateNight = new Date("2026-12-05T23:59:00+07:00");
-    const afterMidnight = new Date("2026-12-06T00:00:00+07:00");
-
-    expect(isPurgeEligible(lateNight, lateNight)).toBe(false);
-    expect(isPurgeEligible(lateNight, afterMidnight)).toBe(true);
 
     const response = await restoreOrder(signed.jar, order.id);
     expect(response.status).toBe(200);
 
-    // ใบร่างเก่ายังไม่ขึ้นกระดาน แต่กู้คืนสำเร็จและไม่ถูกล้างก่อนรอบถัดไป
     const [restored] = await sql<OrderRow[]>`
       select id, order_number, status, version, deleted_at
       from public.orders where id = ${order.id}
     `;
     expect(restored.deleted_at).toBeNull();
-    expect(restored.status).toBe("draft");
+    expect(restored.status).toBe("received");
   });
 });
 
 describe("เวลาล้างถาวรของถังขยะ", () => {
-  it("เริ่มมีสิทธิ์ถูกล้างในรอบของวันถัดไปตามเวลาไทย", () => {
+  it("เริ่มมีสิทธิ์ถูกล้างเมื่อครบ 45 วัน", () => {
     const deleted = new Date("2026-12-05T23:59:00+07:00");
+    const fortyFourDays = new Date(deleted.getTime() + 44 * 24 * 60 * 60 * 1000);
+    const fortyFiveDays = new Date(deleted.getTime() + 45 * 24 * 60 * 60 * 1000);
 
     expect(purgeEligibleAt(deleted).toISOString()).toBe(
-      "2026-12-05T17:00:00.000Z",
+      "2027-01-19T16:59:00.000Z",
     );
     expect(startOfBangkokDay(deleted).toISOString()).toBe(
       "2026-12-04T17:00:00.000Z",
     );
-    expect(formatPurgeEligibleAt(deleted)).toContain("6");
-    expect(formatPurgeEligibleAt(deleted)).toContain("ธ.ค.");
+    expect(isPurgeEligible(deleted, fortyFourDays)).toBe(false);
+    expect(isPurgeEligible(deleted, fortyFiveDays)).toBe(true);
+    expect(formatPurgeEligibleAt(deleted)).toContain("19");
+    expect(formatPurgeEligibleAt(deleted)).toContain("ม.ค.");
   });
 });

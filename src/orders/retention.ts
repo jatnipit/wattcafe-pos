@@ -2,12 +2,13 @@
  * เวลาของถังขยะ
  *
  * การล้างจริงเป็นงานของ ticket 12: webhook แรกของแต่ละวัน (Asia/Bangkok)
- * ลบใบที่ `deleted_at` ก่อนเริ่มวันนั้น ใบที่เพิ่งลบจึงยังกู้คืนได้จนถึง
- * webhook แรกของวันถัดไป ไม่ใช่หายตอนเที่ยงคืนเป๊ะ
+ * ลบใบที่ `deleted_at` ครบ 45 วัน ใบที่ลบใหม่จึงกู้คืนได้จนกว่าจะครบกำหนด
+ * และการลบจริงจะเกิดในรอบล้างแรกหลังครบกำหนด ไม่ใช่ทันทีตอนครบวินาที
  */
 
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const TRASH_RETENTION_DAYS = 45;
 
 function toDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
@@ -27,11 +28,13 @@ export function startOfBangkokDay(at: string | Date): Date {
 }
 
 /**
- * ใบที่ลบตอนนี้จะเริ่มมีสิทธิ์ถูกล้างในรอบล้างของวันถัดไป
- * (หลังเที่ยงคืน แต่จะเกิดตอนมีข้อความแรกของวันนั้นเข้ามา)
+ * ใบที่ลบตอนนี้จะเริ่มมีสิทธิ์ถูกล้างเมื่อครบ 45 วัน
+ * (การลบจริงเกิดในรอบล้างแรกของวันหลังจากนั้น)
  */
 export function purgeEligibleAt(deletedAt: string | Date): Date {
-  return new Date(startOfBangkokDay(deletedAt).getTime() + DAY_MS);
+  return new Date(
+    toDate(deletedAt).getTime() + TRASH_RETENTION_DAYS * DAY_MS,
+  );
 }
 
 /** เงื่อนไขเดียวกับที่ ticket 12 ใช้ตัดสินว่าใบในถังขยะถูกล้างได้หรือยัง */
@@ -39,7 +42,7 @@ export function isPurgeEligible(
   deletedAt: string | Date,
   now: string | Date,
 ): boolean {
-  return toDate(deletedAt).getTime() < startOfBangkokDay(now).getTime();
+  return toDate(now).getTime() >= purgeEligibleAt(deletedAt).getTime();
 }
 
 const purgeDateFormatter = new Intl.DateTimeFormat("th-TH", {

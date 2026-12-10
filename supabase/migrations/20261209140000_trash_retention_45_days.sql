@@ -1,0 +1,173 @@
+-- Ticket 04: Trash เก็บได้ 45 วัน
+--
+-- เปลี่ยนจากกติกาเดิมที่ลบใบในถังขยะในรอบแรกของวันถัดไป เป็นการเก็บไว้ 45 วัน
+-- เพื่อให้ร้านกู้คืนใบที่ลบผิดได้นานขึ้น โดยยังล้างเฉพาะใบที่ deleted_at ครบ 45 วัน
+-- และไม่แตะใบที่ยัง active (deleted_at is null)
+--
+-- ส่วนอื่นของรอบล้างยังเหมือนเดิม: ข้อความดิบและ draft เก่า 45 วัน,
+-- delivered/cancelled ที่ครบ 1 ปี และทำงานวันละครั้งจาก webhook แรก
+
+create or replace function public.run_daily_purge(
+  p_now timestamptz default now(),
+  p_dry_run boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_purge_date date := (p_now at time zone 'Asia/Bangkok')::date;
+  v_short_cutoff timestamptz := p_now - interval '45 days';
+  v_long_cutoff timestamptz := p_now - interval '1 year';
+  v_messages bigint;
+  v_trash_orders bigint;
+  v_draft_orders bigint;
+  v_completed_orders bigint;
+  v_deleted_messages bigint := 0;
+  v_deleted_trash bigint := 0;
+  v_deleted_drafts bigint := 0;
+  v_deleted_completed bigint := 0;
+  v_inserted date;
+  v_deleted jsonb;
+begin
+  -- กันสอง webhook ที่มาพร้อมกันไม่ให้คำนวณและลบซ้ำ
+  perform pg_advisory_xact_lock(
+    hashtextextended('wattcafe-daily-purge', 0)
+  );
+
+  -- ขั้นแรกของรอบจริง: จองวันนี้ ถ้าชนแปลว่าวันนี้ล้างไปแล้ว
+  if not p_dry_run then
+    insert into public.purge_runs (purge_date)
+    values (v_purge_date)
+    on conflict (purge_date) do nothing
+    returning purge_date into v_inserted;
+
+    if v_inserted is null then
+      return jsonb_build_object(
+        'skipped', true,
+        'dryRun', false,
+        'purgeDate', v_purge_date,
+        'counts', jsonb_build_object(
+          'messages', 0,
+          'trashOrders', 0,
+          'draftOrders', 0,
+          'completedOrders', 0
+        ),
+        'deleted', jsonb_build_object(
+          'messages', 0,
+          'trashOrders', 0,
+          'draftOrders', 0,
+          'completedOrders', 0
+        )
+      );
+    end if;
+  end if;
+
+  select count(*) into v_messages
+  from public.messages m
+  where m.received_at < v_short_cutoff;
+
+  -- ใบในถังขยะถูกล้างเมื่อ deleted_at ครบ 45 วัน ไม่ใช่รอบวันถัดไป
+  select count(*) into v_trash_orders
+  from public.orders o
+  where o.deleted_at is not null
+    and o.deleted_at <= v_short_cutoff;
+
+  -- ใบที่อยู่ในถังขยะถูกนับในหมวดถังขยะแล้ว จึงไม่นับซ้ำที่นี่
+  select count(*) into v_draft_orders
+  from public.orders o
+  where o.status = 'draft'
+    and o.deleted_at is null
+    and o.created_at < v_short_cutoff;
+
+  -- ใช้เวลาล่าสุดของทุกเหตุการณ์เป็นเกณฑ์อายุ เพื่อไม่ให้ยอดขายปีปัจจุบันหาย
+  select count(*) into v_completed_orders
+  from public.orders o
+  left join public.payment p on p.order_id = o.id
+  where o.status in ('delivered', 'cancelled')
+    and o.deleted_at is null
+    and greatest(
+      o.created_at,
+      coalesce(o.delivered_at, o.created_at),
+      coalesce(o.cancelled_at, o.created_at),
+      coalesce(p.paid_at, o.created_at)
+    ) < v_long_cutoff;
+
+  if p_dry_run then
+    return jsonb_build_object(
+      'skipped', false,
+      'dryRun', true,
+      'purgeDate', v_purge_date,
+      'counts', jsonb_build_object(
+        'messages', v_messages,
+        'trashOrders', v_trash_orders,
+        'draftOrders', v_draft_orders,
+        'completedOrders', v_completed_orders
+      ),
+      'deleted', jsonb_build_object(
+        'messages', 0,
+        'trashOrders', 0,
+        'draftOrders', 0,
+        'completedOrders', 0
+      )
+    );
+  end if;
+
+  delete from public.orders o
+  where o.deleted_at is not null
+    and o.deleted_at <= v_short_cutoff;
+  get diagnostics v_deleted_trash = row_count;
+
+  delete from public.orders o
+  where o.status = 'draft'
+    and o.deleted_at is null
+    and o.created_at < v_short_cutoff;
+  get diagnostics v_deleted_drafts = row_count;
+
+  delete from public.orders o
+  where o.id in (
+    select o2.id
+    from public.orders o2
+    left join public.payment p on p.order_id = o2.id
+    where o2.status in ('delivered', 'cancelled')
+      and o2.deleted_at is null
+      and greatest(
+        o2.created_at,
+        coalesce(o2.delivered_at, o2.created_at),
+        coalesce(o2.cancelled_at, o2.created_at),
+        coalesce(p.paid_at, o2.created_at)
+      ) < v_long_cutoff
+  );
+  get diagnostics v_deleted_completed = row_count;
+
+  -- ลบข้อความหลังลบออเดอร์: order_items.message_id ถูก set null ให้แล้ว
+  delete from public.messages m
+  where m.received_at < v_short_cutoff;
+  get diagnostics v_deleted_messages = row_count;
+
+  v_deleted := jsonb_build_object(
+    'messages', v_deleted_messages,
+    'trashOrders', v_deleted_trash,
+    'draftOrders', v_deleted_drafts,
+    'completedOrders', v_deleted_completed
+  );
+
+  update public.purge_runs
+  set deleted = v_deleted
+  where purge_date = v_purge_date;
+
+  return jsonb_build_object(
+    'skipped', false,
+    'dryRun', false,
+    'purgeDate', v_purge_date,
+    'counts', v_deleted,
+    'deleted', v_deleted
+  );
+end;
+$$;
+
+revoke all on function public.run_daily_purge(timestamptz, boolean)
+  from public;
+grant execute on function public.run_daily_purge(timestamptz, boolean)
+  to service_role;
