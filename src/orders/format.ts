@@ -1,7 +1,6 @@
 /** รูปแบบเงินและสถานะที่ใช้ร่วมกันระหว่างกระดานกับหน้าจอแก้ไขออเดอร์ */
 
 export const orderStatusLabels: Record<string, string> = {
-  draft: "ร่าง",
   received: "รับแล้ว",
   delivering: "กำลังส่ง",
   delivered: "ส่งแล้ว",

@@ -10,7 +10,7 @@ type CreateResponse = {
   error?: { message?: string };
 };
 
-/** สร้างออเดอร์ร่างเปล่าแล้วพาไปหน้าจอแก้ไข/ยืนยัน */
+/** สร้างออเดอร์ Received เปล่าแล้วพาไปหน้าจอแก้ไข */
 export function NewOrderButton() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);

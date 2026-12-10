@@ -62,9 +62,8 @@ type DailyReportBody = {
       salesOrderCount: number;
       cancelledPaidTotal: number;
       cancelledPaidCount: number;
-      draftCount: number;
       trashedCount: number;
-      unpaidConfirmedCount: number;
+      unpaidCount: number;
       paidOtherDayCount: number;
       cancelledUnpaidCount: number;
     };
@@ -154,16 +153,6 @@ async function createOrder(
       body: JSON.stringify(body),
     }),
   );
-}
-
-/** จำลองใบร่างจาก flow เก่าเพื่อคง coverage ของรายงาน */
-async function makeDraft(orderId: string): Promise<void> {
-  await sql`
-    update public.orders
-       set status = 'draft',
-           confirmed_at = null
-     where id = ${orderId}
-  `;
 }
 
 async function recordPayment(
@@ -349,7 +338,7 @@ describe("GET /api/reports/daily", () => {
     });
   });
 
-  it("นับเฉพาะออเดอร์ที่ชำระแล้วและไม่ยกเลิก แยกใบร่าง ถังขยะ และใบยกเลิกออกชัดเจน", async () => {
+  it("นับเฉพาะออเดอร์ที่ชำระแล้วและไม่ยกเลิก แยกใบยังไม่ชำระ ถังขยะ และใบยกเลิกออกชัดเจน", async () => {
     const staff = await signedInUser("staff");
 
     const paid = await createPaidOrder(staff.jar, { unitPrice: 5000 });
@@ -361,19 +350,17 @@ describe("GET /api/reports/daily", () => {
     });
     expect(cancelResponse.status).toBe(200);
 
-    const draftResponse = await createOrder(staff.jar, {
+    const unpaidResponse = await createOrder(staff.jar, {
       items: [{ name: "ชาเขียว", quantity: 1, unitPrice: 2500 }],
     });
-    expect(draftResponse.status).toBe(201);
-    const draft = (await draftResponse.json()) as { order: SavedOrder };
-    await makeDraft(draft.order.id);
+    expect(unpaidResponse.status).toBe(201);
+    const unpaid = (await unpaidResponse.json()) as { order: SavedOrder };
 
     const trashedResponse = await createOrder(staff.jar, {
       items: [{ name: "กาแฟ", quantity: 1, unitPrice: 2500 }],
     });
     expect(trashedResponse.status).toBe(201);
     const trashed = (await trashedResponse.json()) as { order: SavedOrder };
-    await makeDraft(trashed.order.id);
 
     const deleteResponse = await deleteOrder(staff.jar, trashed.order.id, {
       version: trashed.order.version,
@@ -387,8 +374,8 @@ describe("GET /api/reports/daily", () => {
       salesOrderCount: 1,
       cancelledPaidTotal: 3000,
       cancelledPaidCount: 1,
-      draftCount: 1,
       trashedCount: 1,
+      unpaidCount: 1,
     });
 
     expect(report.sales.map((order) => order.id)).toEqual([paid.id]);
@@ -407,7 +394,7 @@ describe("GET /api/reports/daily", () => {
     });
 
     const otherIds = report.other.map((order) => order.id).sort();
-    expect(otherIds).toEqual([draft.order.id, trashed.order.id].sort());
+    expect(otherIds).toEqual([unpaid.order.id, trashed.order.id].sort());
     expect(
       report.other.every((order) => order.countsTowardSales === false),
     ).toBe(true);
@@ -455,7 +442,7 @@ describe("GET /api/reports/daily", () => {
   it("กรองตามสถานะได้โดยยอดรวมยังเป็นยอดของทั้งวัน", async () => {
     const staff = await signedInUser("staff");
 
-    await createPaidOrder(staff.jar, { unitPrice: 5000 });
+    const paid = await createPaidOrder(staff.jar, { unitPrice: 5000 });
     const deliveredBeforePay = await createOrder(staff.jar, {
       items: [{ name: "ชาไทยเย็น", quantity: 1, unitPrice: 7000 }],
     });
@@ -489,12 +476,12 @@ describe("GET /api/reports/daily", () => {
     expect(onlyDelivered.summary.salesOrderCount).toBe(2);
     expect(onlyDelivered.sales[0].paymentMethod).toBe("transfer");
 
-    const onlyDraft = await getReportBody(
-      { date: todayInBangkok(), status: "draft" },
+    const onlyReceived = await getReportBody(
+      { date: todayInBangkok(), status: "received" },
       staff.jar,
     );
-    expect(onlyDraft.sales).toHaveLength(0);
-    expect(onlyDraft.cancelled).toHaveLength(0);
+    expect(onlyReceived.sales.map((order) => order.id)).toEqual([paid.id]);
+    expect(onlyReceived.cancelled).toHaveLength(0);
   });
 
   it("ตอบ 422 เมื่อวันที่หรือสถานะไม่ถูกต้อง", async () => {
@@ -514,23 +501,13 @@ describe("GET /api/reports/daily", () => {
     expect(await badStatus.json()).toMatchObject({
       error: { code: "invalid_status" },
     });
-
-    // ไม่มี Preparing ในสัญญาของ API แล้ว (ticket 03)
-    const preparingStatus = await getReport(
-      { date: todayInBangkok(), status: "preparing" },
-      staff.jar,
-    );
-    expect(preparingStatus.status).toBe(422);
-    expect(await preparingStatus.json()).toMatchObject({
-      error: { code: "invalid_status" },
-    });
   });
 
   it("ใช้ชื่อ snapshot และราคาที่จับได้ ไม่เปลี่ยนตามการแก้เมนูภายหลัง", async () => {
     const staff = await signedInUser("staff");
 
     await sendText("สวัสดีครับ", "01HREPORT00000000000000001");
-    const draft = await latestOrder();
+    const received = await latestOrder();
 
     // ข้อความจับเมนูไม่ได้: fallback เกิดหลังหน้าต่าง 10 วินาทีปิด
     // อ้างนาฬิกาของฐานข้อมูลเพราะ container อาจคลาดจากเครื่อง host
@@ -538,19 +515,19 @@ describe("GET /api/reports/daily", () => {
       select now() + interval '20 seconds' as at
     `;
     const finalized = await store.finalizeIntake({
-      orderId: draft.id,
+      orderId: received.id,
       at: clock.at,
     });
     expect(finalized).toMatchObject({ outcome: "ok", fallbackCreated: true });
 
-    const paid = await recordPayment(staff.jar, draft.id, {
-      version: draft.version,
+    const paid = await recordPayment(staff.jar, received.id, {
+      version: received.version,
       status: "paid",
       method: "cash",
     });
     expect(paid.status).toBe(200);
 
-    const before = await orderItems(draft.id);
+    const before = await orderItems(received.id);
     expect(before).toHaveLength(1);
     // ข้อความไม่มีคำที่ตั้งราคา จึงได้รายการเดียวชื่อข้อความต้นฉบับ
     // และราคาเริ่มต้น = ราคาฐานต่ำสุดของเมนูที่เปิดขาย (3000 สตางค์)

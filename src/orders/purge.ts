@@ -11,7 +11,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type PurgeCounts = {
   messages: number;
   trashOrders: number;
-  draftOrders: number;
   completedOrders: number;
 };
 

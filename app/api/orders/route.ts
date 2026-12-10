@@ -8,7 +8,7 @@ import { createManualOrder, InvalidOrderError } from "@/src/orders/service";
 /**
  * POST /api/orders
  *
- * Staff หรือ Super Admin สร้างออเดอร์ร่างเองได้โดยไม่มีข้อความจากลูกค้า
+ * Staff หรือ Super Admin สร้างออเดอร์ Received เองได้โดยไม่มีข้อความจากลูกค้า
  * (ออเดอร์ทางโทรศัพท์หรือหน้าร้าน)
  *
  * body:
@@ -21,7 +21,7 @@ import { createManualOrder, InvalidOrderError } from "@/src/orders/service";
  *   }
  *
  * unitPrice เป็นจำนวนเต็มหน่วยสตางค์ และเว้นว่างได้ (null) เพื่อให้ระบบ
- * เติมราคาเริ่มต้นตอนยืนยัน
+ * เติมราคาเริ่มต้นให้รายการที่ยังไม่กรอกราคา
  */
 export async function POST(request: NextRequest) {
   const auth = await requireApiViewer();

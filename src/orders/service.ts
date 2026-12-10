@@ -8,7 +8,7 @@ import {
 } from "@/src/orders/payment";
 
 /**
- * Order Service — สร้าง/แก้/ยืนยันออเดอร์ร่าง
+ * Order Service — สร้าง แก้ ย้ายเข้า Trash เปลี่ยนสถานะ และบันทึกการชำระ
  *
  * การเขียนทุกครั้งอยู่ในฟังก์ชันเดียวในฐานข้อมูล เพื่อให้ "ตรวจ version + เขียน"
  * เกิดในทรานแซกชันเดียวกัน คนที่สองที่ใช้ version เก่าจะไม่ได้แถวกลับมา
@@ -38,7 +38,7 @@ export type OrderItemInput = {
   messageId: string | null;
   name: string;
   quantity: number;
-  /** null = ร้านยังไม่กรอกราคา ระบบจะเติมราคาเริ่มต้นตอนยืนยัน */
+  /** null = ร้านยังไม่กรอกราคา รายการนี้จะยังไม่ถูกนับในยอดรวม */
   unitPrice: number | null;
   options: OrderItemOptionInput[];
 };
@@ -105,13 +105,6 @@ export class OrderVersionConflictError extends Error {
   }
 }
 
-export class OrderNotDraftError extends Error {
-  constructor(message = "ออเดอร์นี้ยืนยันแล้วหรือถูกลบ จึงแก้ไม่ได้") {
-    super(message);
-    this.name = "OrderNotDraftError";
-  }
-}
-
 export class OrderNotEditableError extends Error {
   constructor(message = "แก้ได้เฉพาะออเดอร์ที่ยังไม่เริ่มส่ง") {
     super(message);
@@ -162,13 +155,6 @@ export class CancelReasonRequiredError extends Error {
   constructor(message = "การยกเลิกหลังเริ่มส่งต้องระบุเหตุผล") {
     super(message);
     this.name = "CancelReasonRequiredError";
-  }
-}
-
-export class OrderNotPayableError extends Error {
-  constructor(message = "ออเดอร์ร่างยังบันทึกการชำระเงินไม่ได้ ยืนยันออเดอร์ก่อน") {
-    super(message);
-    this.name = "OrderNotPayableError";
   }
 }
 
@@ -437,9 +423,6 @@ function unwrap(data: unknown): SavedOrder {
   if (result.outcome === "not_deleted") {
     throw new OrderNotDeletedError();
   }
-  if (result.outcome === "not_draft") {
-    throw new OrderNotDraftError();
-  }
   if (result.outcome === "not_editable") {
     throw new OrderNotEditableError();
   }
@@ -468,17 +451,13 @@ function unwrap(data: unknown): SavedOrder {
 function unwrapPayment(data: unknown): OrderWithPayment {
   const result = readOutcome(data);
 
-  if (result.outcome === "not_payable") {
-    throw new OrderNotPayableError();
-  }
-
   return {
     order: unwrap(data),
     payment: mapPayment(result.payment),
   };
 }
 
-/** POST /api/orders — สร้างออเดอร์ร่างเองโดยไม่มีข้อความจากลูกค้า */
+/** POST /api/orders — สร้างออเดอร์ Received เองโดยไม่มีข้อความจากลูกค้า */
 export async function createManualOrder(
   service: SupabaseClient,
   body: unknown,
@@ -523,30 +502,6 @@ export async function updateOrder(
     p_customer_name: fields.customerName,
     p_note: fields.note,
     p_items: toRpcItems(items),
-  });
-
-  if (error) throw error;
-
-  return unwrap(data);
-}
-
-/** POST /api/orders/:id/confirm — เติมราคาเริ่มต้นและเปลี่ยนเป็น Received */
-export async function confirmDraftOrder(
-  service: SupabaseClient,
-  orderId: string,
-  body: unknown,
-  actor: OrderActor,
-): Promise<SavedOrder> {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    throw new InvalidOrderError("body ต้องเป็น object");
-  }
-
-  const version = parseVersion((body as Record<string, unknown>).version);
-
-  const { data, error } = await service.rpc("confirm_draft_order", {
-    p_order_id: orderId,
-    p_expected_version: version,
-    p_actor_id: actor.id,
   });
 
   if (error) throw error;

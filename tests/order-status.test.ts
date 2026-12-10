@@ -157,16 +157,6 @@ async function receivedOrder(eventId: string) {
   };
 }
 
-/** จำลองใบร่างจาก flow เก่าเพื่อทดสอบว่า transition ไม่รับใบร่าง */
-async function makeDraft(orderId: string): Promise<void> {
-  await sql`
-    update public.orders
-       set status = 'draft',
-           confirmed_at = null
-     where id = ${orderId}
-  `;
-}
-
 beforeEach(async () => {
   await resetData(sql);
 });
@@ -284,40 +274,20 @@ describe("เดินสถานะออเดอร์", () => {
     expect(await orderHistory(confirmed.order.id)).toHaveLength(0);
   });
 
-  it("ไม่มี Preparing ใน API: ส่ง preparing ได้ 422 และไม่เขียนประวัติ", async () => {
+  it("ไม่มี Preparing ในสัญญา: ส่ง preparing ได้ 422 และไม่เขียนประวัติ", async () => {
     const staff = await signedInUser("staff");
-    const confirmed = await receivedOrder("01HSTATUS00000000000000013");
+    const received = await receivedOrder("01HSTATUS00000000000000013");
 
-    const response = await transition(staff.jar, confirmed.order.id, {
-      version: confirmed.order.version,
+    const response = await transition(staff.jar, received.order.id, {
+      version: received.order.version,
       status: "preparing",
     });
 
     expect(response.status).toBe(422);
     const stored = await latestOrder();
     expect(stored.status).toBe("received");
-    expect(stored.version).toBe(confirmed.order.version);
-    expect(await orderHistory(confirmed.order.id)).toHaveLength(0);
-  });
-
-  it("ใบร่างเดินสถานะผ่าน transition ไม่ได้", async () => {
-    const staff = await signedInUser("staff");
-    await sendText("ชาไทย 1 แก้ว", "01HSTATUS00000000000000004");
-    const draft = await latestOrder();
-    await makeDraft(draft.id);
-
-    const response = await transition(staff.jar, draft.id, {
-      version: draft.version,
-      status: "delivering",
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
-      error: { code: "invalid_transition" },
-    });
-
-    const detail = await getOrderForEdit(client, draft.id);
-    expect(detail?.status).toBe("draft");
+    expect(stored.version).toBe(received.order.version);
+    expect(await orderHistory(received.order.id)).toHaveLength(0);
   });
 
   it("คนที่ใช้ version เก่าได้ 409 และสถานะของคนแรกไม่ถูกทับ", async () => {

@@ -120,26 +120,6 @@ async function orderItems(orderId: string): Promise<ItemRow[]> {
   `;
 }
 
-async function firstMessageId(orderId: string): Promise<string> {
-  const [row] = await sql<{ id: string }[]>`
-    select id from public.messages where order_id = ${orderId} limit 1
-  `;
-  return row.id;
-}
-
-/**
- * จำลองใบร่างจาก flow เก่าเพื่อคง coverage ของ RPC ที่ยังเหลืออยู่
- * ระบบใหม่ไม่สร้างใบร่างจากข้อความแล้ว (ADR-0010)
- */
-async function makeDraft(orderId: string): Promise<void> {
-  await sql`
-    update public.orders
-       set status = 'draft',
-           confirmed_at = null
-     where id = ${orderId}
-  `;
-}
-
 async function signedInUser(role: "staff" | "super_admin") {
   const account = await createAuthUser({});
   const { error } = await createAdminClient().from("users").insert({
@@ -178,24 +158,6 @@ async function patchOrder(
   return PATCH(
     new NextRequest(`http://localhost/api/orders/${id}`, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id }) },
-  );
-}
-
-async function confirmOrder(
-  jar: CookieJar,
-  id: string,
-  body: unknown,
-): Promise<Response> {
-  cookieState.store = jar;
-  const { POST } = await import("@/app/api/orders/[id]/confirm/route");
-
-  return POST(
-    new NextRequest(`http://localhost/api/orders/${id}/confirm`, {
-      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
@@ -446,140 +408,16 @@ describe("PATCH /api/orders/:id", () => {
   });
 });
 
-describe("POST /api/orders/:id/confirm", () => {
-  it("ใบที่ไม่มีรายการได้หนึ่งรายการจากข้อความต้นฉบับ ราคาต่ำสุดที่เปิดขาย", async () => {
-    const signed = await signedInUser("staff");
-
-    await sendText("สวัสดีครับ", "01HORDERAPI0000000000000005");
-
-    const order = await latestOrder();
-    await makeDraft(order.id);
-    expect(await orderItems(order.id)).toHaveLength(0);
-
-    const messageId = await firstMessageId(order.id);
-
-    const response = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-
-    expect(response.status).toBe(200);
-
-    const items = await orderItems(order.id);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      name: "สวัสดีครับ",
-      quantity: 1,
-      unit_price: 3000,
-      line_total: 3000,
-      message_id: messageId,
-    });
-  });
-
-  it("ชื่อรายการเริ่มต้นตัดที่ 60 ตัวอักษร", async () => {
-    const signed = await signedInUser("staff");
-    const body = "ขอบคุณมากครับ".repeat(10);
-
-    await sendText(body, "01HORDERAPI0000000000000006");
-
-    const order = await latestOrder();
-    await makeDraft(order.id);
-    await confirmOrder(signed.jar, order.id, { version: order.version });
-
-    const [item] = await orderItems(order.id);
-    expect(item.name).toBe(body.slice(0, 60));
-    expect(item.name).toHaveLength(60);
-  });
-
-  it("ไม่มีเมนูที่เปิดขายอยู่เลย ใช้ราคาเริ่มต้น 25 บาท", async () => {
-    const signed = await signedInUser("staff");
-    await sql`update public.menus set is_available = false`;
-
-    await sendText("สวัสดีครับ", "01HORDERAPI0000000000000007");
-
-    const order = await latestOrder();
-    await makeDraft(order.id);
-    const response = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-
-    expect(response.status).toBe(200);
-
-    const [item] = await orderItems(order.id);
-    expect(item.unit_price).toBe(2500);
-  });
-
-  it("รายการที่เว้นราคาว่างถูกเติมราคาเริ่มต้น และไม่เพิ่มรายการใหม่", async () => {
-    const signed = await signedInUser("staff");
-
-    await sendText("โกโก้ปั่น 1 แก้ว", "01HORDERAPI0000000000000008");
-
-    const order = await latestOrder();
-    await makeDraft(order.id);
-    const [original] = await orderItems(order.id);
-
-    const patch = await patchOrder(signed.jar, order.id, {
-      version: order.version,
-      items: [
-        {
-          name: "โกโก้ปั่น",
-          quantity: 1,
-          unitPrice: null,
-          messageId: original.message_id,
-        },
-        {
-          name: "ของฝาก",
-          quantity: 2,
-          unitPrice: null,
-        },
-      ],
-    });
-    const patched = (await patch.json()) as { order: { version: number } };
-
-    const response = await confirmOrder(signed.jar, order.id, {
-      version: patched.order.version,
-    });
-    expect(response.status).toBe(200);
-
-    const items = await orderItems(order.id);
-    expect(items).toHaveLength(2);
-    expect(items.map((item) => item.unit_price)).toEqual([3000, 3000]);
-    expect(items.map((item) => item.line_total)).toEqual([3000, 6000]);
-  });
-
-  it("ยืนยันซ้ำได้ 409 และไม่เปลี่ยนข้อมูล", async () => {
-    const signed = await signedInUser("staff");
-
-    await sendText("ชาเขียว 1 แก้ว", "01HORDERAPI0000000000000009");
-
-    const order = await latestOrder();
-    await makeDraft(order.id);
-    const first = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-    expect(first.status).toBe(200);
-
-    const second = await confirmOrder(signed.jar, order.id, {
-      version: order.version,
-    });
-
-    expect(second.status).toBe(409);
-    expect(await second.json()).toMatchObject({
-      error: { code: "not_draft" },
-    });
-
-    expect(await orderItems(order.id)).toHaveLength(1);
-  });
-
+describe("หน้าจอแก้ไขออเดอร์", () => {
   it("หน้าจอแก้ไขอ่านรายการ version ข้อความ และแคตตาล็อกได้", async () => {
     await sendText("โกโก้ปั่น 2 แก้ว", "01HORDERAPI0000000000000010");
 
     const order = await latestOrder();
-    await makeDraft(order.id);
     const detail = await getOrderForEdit(client, order.id);
 
     expect(detail).not.toBeNull();
     expect(detail?.version).toBe(order.version);
-    expect(detail?.status).toBe("draft");
+    expect(detail?.status).toBe("received");
     expect(detail?.items).toHaveLength(1);
     expect(detail?.items[0]).toMatchObject({
       name: "โกโก้ปั่น",

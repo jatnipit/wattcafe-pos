@@ -12,7 +12,7 @@ LINE Messaging API มี webhook URL ได้ชุดเดียวต่อ
 - การอ่าน dictionary จาก local Supabase
 - matcher ที่เลือกคำยาวสุด
 - การรวมข้อความในหน้าต่าง 10 วินาที
-- การสร้าง Draft Order และรายการบนกระดาน
+- การสร้างออเดอร์ Received และรายการบนกระดาน
 
 โดยไม่ต้องแตะ LINE console และไม่ต้องล็อกอิน Google
 
@@ -55,7 +55,7 @@ webhook: received=5 recorded=5 duplicate=0 ignored=0
 
 ออเดอร์ที่สร้าง:
 
-  261204-006 [draft] Udev-...
+  261204-006 [received] Udev-...
     ข้อความ: "ทดสอบชา 1 แก้ว"
     - ทดสอบชา ×1 @ 25.00 = 25.00
     รวม 25.00 บาท
@@ -156,7 +156,7 @@ npm run dev:line-sim -- --cleanup-only
 - tunnel เปิด local ออกอินเทอร์เน็ตชั่วคราว ควรปิดเมื่อเสร็จ
 - ถ้าลืมเปลี่ยน webhook กลับ production จะไม่ได้รับข้อความจริง
 
-วิธีนี้ใช้เมื่อต้องการทดสอบ network path จริงเท่านั้น สำหรับทดสอบ matcher และ draft order ในชีวิตประจำวันใช้ `npm run dev:line-sim` เร็วกว่าและปลอดภัยกว่า
+วิธีนี้ใช้เมื่อต้องการทดสอบ network path จริงเท่านั้น สำหรับทดสอบ matcher และออเดอร์ที่สร้างจากข้อความในชีวิตประจำวันใช้ `npm run dev:line-sim` เร็วกว่าและปลอดภัยกว่า
 
 ## แก้ปัญหาที่พบบ่อย
 

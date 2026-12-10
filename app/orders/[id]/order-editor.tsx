@@ -30,7 +30,7 @@ import {
   totalText,
 } from "@/src/ui/styles";
 
-type DraftItem = {
+type EditableItem = {
   key: string;
   menuId: string | null;
   messageId: string | null;
@@ -54,7 +54,7 @@ function nextItemKey(): string {
   return `item-${itemKeyCounter}`;
 }
 
-function toDraftItem(item: EditableOrder["items"][number]): DraftItem {
+function toEditableItem(item: EditableOrder["items"][number]): EditableItem {
   return {
     key: nextItemKey(),
     menuId: item.menuId,
@@ -86,8 +86,8 @@ export function OrderEditor({
   const [version, setVersion] = useState(order.version);
   const [customerName, setCustomerName] = useState(order.customerName ?? "");
   const [note, setNote] = useState(order.note ?? "");
-  const [items, setItems] = useState<DraftItem[]>(() =>
-    order.items.map(toDraftItem),
+  const [items, setItems] = useState<EditableItem[]>(() =>
+    order.items.map(toEditableItem),
   );
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +98,7 @@ export function OrderEditor({
     return sum + item.quantity * (price ?? 0);
   }, 0);
 
-  function updateItem(key: string, patch: Partial<DraftItem>) {
+  function updateItem(key: string, patch: Partial<EditableItem>) {
     setItems((current) =>
       current.map((item) =>
         item.key === key ? { ...item, ...patch } : item,

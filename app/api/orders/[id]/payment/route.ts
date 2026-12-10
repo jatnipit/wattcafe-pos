@@ -7,7 +7,6 @@ import {
   InvalidOrderError,
   isOrderId,
   OrderNotFoundError,
-  OrderNotPayableError,
   OrderVersionConflictError,
   recordOrderPayment,
 } from "@/src/orders/service";
@@ -64,9 +63,6 @@ export async function POST(
     }
     if (error instanceof OrderVersionConflictError) {
       return jsonError(409, "version_conflict", error.message);
-    }
-    if (error instanceof OrderNotPayableError) {
-      return jsonError(409, "not_payable", error.message);
     }
     throw error;
   }

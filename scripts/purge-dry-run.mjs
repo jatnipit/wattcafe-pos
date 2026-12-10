@@ -48,13 +48,11 @@ async function main() {
   const total =
     Number(counts.messages ?? 0) +
     Number(counts.trashOrders ?? 0) +
-    Number(counts.draftOrders ?? 0) +
     Number(counts.completedOrders ?? 0);
 
   console.log(`\nวันล้าง (Asia/Bangkok): ${data.purgeDate}`);
   console.log(`  ข้อความดิบครบ 45 วัน          : ${counts.messages ?? 0}`);
-  console.log(`  ออเดอร์ในถังขยะก่อนวันนี้      : ${counts.trashOrders ?? 0}`);
-  console.log(`  ออเดอร์ Draft ครบ 45 วัน       : ${counts.draftOrders ?? 0}`);
+  console.log(`  ออเดอร์ในถังขยะครบ 45 วัน      : ${counts.trashOrders ?? 0}`);
   console.log(`  ออเดอร์ส่งแล้ว/ยกเลิกครบ 1 ปี  : ${counts.completedOrders ?? 0}`);
   console.log(`  รวมแถวที่จะลบ                 : ${total}`);
   console.log("\nยังไม่ลบข้อมูลใด — รอบล้างจริงเกิดใน webhook แรกของวัน\n");

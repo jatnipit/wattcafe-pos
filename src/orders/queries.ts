@@ -13,7 +13,7 @@ export type BoardOrderItem = {
   id: string;
   name: string;
   quantity: number;
-  /** null = รายการที่ร้านเพิ่มเองแต่ยังไม่กรอกราคา (เติมตอนยืนยัน) */
+  /** null = รายการที่ร้านเพิ่มเองแต่ยังไม่กรอกราคา */
   unitPrice: number | null;
   lineTotal: number | null;
   options: string[];
@@ -91,8 +91,6 @@ export async function listRecentOrders(
         "last_message_at, intake_unmatched",
     )
     .is("deleted_at", null)
-    // ใบร่างเป็นของ flow เก่า ไม่ขึ้นกระดานอีก (ticket 02 / ADR-0010)
-    .neq("status", "draft")
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(limit);
 
@@ -290,7 +288,7 @@ type MenuChoiceRow = {
 };
 
 /**
- * ข้อมูลสำหรับหน้าจอแก้ไข/ยืนยันออเดอร์
+ * ข้อมูลสำหรับหน้าจอแก้ไขออเดอร์
  *
  * คืน null เมื่อไม่พบหรือใบนั้นอยู่ในถังขยะแล้ว เพื่อให้หน้าจอตอบ 404
  */

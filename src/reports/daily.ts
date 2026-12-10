@@ -8,12 +8,11 @@ import type { PaymentMethod, PaymentStatus } from "@/src/orders/payment";
  * - ยอดขายนับจากออเดอร์ที่ชำระแล้วและไม่ถูกยกเลิก โดยยึดวันของ `paid_at`
  *   ในเขตเวลา Asia/Bangkok (ADR-0001)
  * - รายการที่แสดงเป็น snapshot ใน `order_items` จึงไม่เปลี่ยนเมื่อแก้ราคาเมนู
- * - ออเดอร์ร่าง ออเดอร์ในถังขยะ ออเดอร์ยกเลิก และออเดอร์ที่ชำระวันอื่น
+ * - ออเดอร์ในถังขยะ ออเดอร์ยกเลิก และออเดอร์ที่ชำระวันอื่น
  *   ถูกแยกออกจากยอดขายอย่างชัดเจน
  */
 
 export const reportStatuses = [
-  "draft",
   "received",
   "delivering",
   "delivered",
@@ -115,10 +114,8 @@ export type DailyReportSummary = {
   salesOrderCount: number;
   cancelledPaidTotal: number;
   cancelledPaidCount: number;
-  /** ออเดอร์ที่สั่งวันนี้แต่ยังไม่ถูกนับในยอดของวันนี้ */
-  draftCount: number;
   trashedCount: number;
-  unpaidConfirmedCount: number;
+  unpaidCount: number;
   paidOtherDayCount: number;
   cancelledUnpaidCount: number;
 };
@@ -340,21 +337,16 @@ export async function getDailyReport(
       0,
     ),
     cancelledPaidCount: cancelledAll.length,
-    draftCount: otherAll.filter(
-      (order) => !order.inTrash && order.status === "draft",
-    ).length,
     trashedCount: otherAll.filter((order) => order.inTrash).length,
-    unpaidConfirmedCount: otherAll.filter(
+    unpaidCount: otherAll.filter(
       (order) =>
         !order.inTrash &&
-        order.status !== "draft" &&
         order.status !== "cancelled" &&
         order.paymentStatus !== "paid",
     ).length,
     paidOtherDayCount: otherAll.filter(
       (order) =>
         !order.inTrash &&
-        order.status !== "draft" &&
         order.status !== "cancelled" &&
         order.paymentStatus === "paid",
     ).length,

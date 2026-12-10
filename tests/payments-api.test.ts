@@ -165,16 +165,6 @@ async function receivedOrder(jar: CookieJar) {
   };
 }
 
-/** จำลองใบร่างจาก flow เก่าเพื่อทดสอบว่ายังชำระเงินไม่ได้ */
-async function makeDraft(orderId: string): Promise<void> {
-  await sql`
-    update public.orders
-       set status = 'draft',
-           confirmed_at = null
-     where id = ${orderId}
-  `;
-}
-
 beforeEach(async () => {
   await resetData(sql);
 });
@@ -376,31 +366,6 @@ describe("POST /api/orders/:id/payment", () => {
     expect((await getOrder(received.order.id)).version).toBe(
       received.order.version,
     );
-  });
-
-  it("ออเดอร์ร่างยังบันทึกการชำระไม่ได้และได้ 409", async () => {
-    const staff = await signedInUser("staff");
-
-    const created = await createOrder(staff.jar, {
-      items: [{ name: "ชาไทย", quantity: 1, unitPrice: 3000 }],
-    });
-    const draft = (await created.json()) as {
-      order: { id: string; version: number };
-    };
-    await makeDraft(draft.order.id);
-
-    const response = await recordPayment(staff.jar, draft.order.id, {
-      version: draft.order.version,
-      status: "paid",
-      method: "cash",
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
-      error: { code: "not_payable" },
-    });
-    expect(await getPayment(draft.order.id)).toBeNull();
-    expect((await getOrder(draft.order.id)).version).toBe(draft.order.version);
   });
 
   it("คนที่ใช้ version เก่าได้ 409 และการชำระของคนแรกไม่ถูกทับ", async () => {

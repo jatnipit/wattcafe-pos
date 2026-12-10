@@ -308,7 +308,7 @@ async function insertOrderItemForMenu(
 ): Promise<string> {
   const [order] = await sql<{ id: string }[]>`
     insert into public.orders (order_number, status, source, last_message_at)
-    values ('TESTADMIN-1', 'draft', 'manual', now())
+    values ('TESTADMIN-1', 'received', 'manual', now())
     returning id
   `;
 

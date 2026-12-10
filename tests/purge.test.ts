@@ -62,7 +62,7 @@ async function sendText(eventId: string, text: string) {
 }
 
 type InsertOrderInput = {
-  status?: "draft" | "received" | "preparing" | "delivering" | "delivered" | "cancelled";
+  status?: "received" | "delivering" | "delivered" | "cancelled";
   createdAt?: Date;
   deliveredAt?: Date | null;
   cancelledAt?: Date | null;
@@ -82,7 +82,7 @@ async function insertOrder(input: InsertOrderInput = {}): Promise<string> {
     )
     values (
       ${nextOrderNumber()},
-      ${input.status ?? "draft"}::public.order_status,
+      ${input.status ?? "received"}::public.order_status,
       'manual'::public.order_source,
       ${input.createdAt ?? new Date()},
       ${input.deliveredAt ?? null},
@@ -224,9 +224,10 @@ describe("รอบล้างข้อมูลรายวัน", () => {
       createdAt: daysAgo(60),
       deletedAt: daysAgo(46),
     });
-    const oldDraft = await insertOrder({ createdAt: daysAgo(46) });
-    await insertItem(oldDraft);
-    const recentDraft = await insertOrder({ createdAt: daysAgo(44) });
+    // ใบ received ที่ยังไม่ปิดงานไม่ถูกล้างตามรอบ 45 วัน
+    const oldReceived = await insertOrder({ createdAt: daysAgo(46) });
+    await insertItem(oldReceived);
+    const recentReceived = await insertOrder({ createdAt: daysAgo(44) });
     const oldDelivered = await insertOrder({
       status: "delivered",
       createdAt: daysAgo(400),
@@ -254,21 +255,19 @@ describe("รอบล้างข้อมูลรายวัน", () => {
       counts: {
         messages: 1,
         trashOrders: 1,
-        draftOrders: 1,
         completedOrders: 2,
       },
       deleted: {
         messages: 0,
         trashOrders: 0,
-        draftOrders: 0,
         completedOrders: 0,
       },
     });
 
     for (const id of [
       trash,
-      oldDraft,
-      recentDraft,
+      oldReceived,
+      recentReceived,
       oldDelivered,
       oldCancelled,
       recentDelivered,
@@ -290,10 +289,10 @@ describe("รอบล้างข้อมูลรายวัน", () => {
     });
 
     expect(await orderExists(trash)).toBe(false);
-    expect(await orderExists(oldDraft)).toBe(false);
     expect(await orderExists(oldDelivered)).toBe(false);
     expect(await orderExists(oldCancelled)).toBe(false);
-    expect(await orderExists(recentDraft)).toBe(true);
+    expect(await orderExists(oldReceived)).toBe(true);
+    expect(await orderExists(recentReceived)).toBe(true);
     expect(await orderExists(recentDelivered)).toBe(true);
     expect(await messageExists(oldMessage)).toBe(false);
     expect(await messageExists(recentMessage)).toBe(true);

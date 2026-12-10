@@ -117,7 +117,7 @@ async function ReportContent({
 
       <p role="note" className={noticeInfo}>
         <strong>ตัวเลขคร่าว ๆ</strong> — ยอดนี้คิดจากราคาที่จับได้และ snapshot
-        ตอนยืนยันออเดอร์ ไม่ใช่บัญชีที่ตรวจสอบแล้ว
+        ของรายการ ไม่ใช่บัญชีที่ตรวจสอบแล้ว
         การแก้ราคาเมนูภายหลังไม่เปลี่ยนยอดของออเดอร์เก่า
       </p>
 
@@ -202,14 +202,14 @@ async function ReportContent({
       <section className={`${card} flex flex-col gap-3`}>
         <h2 className={h2}>ออเดอร์ที่สั่งวันนี้แต่อยู่นอกยอดขาย</h2>
         <ul className="grid gap-1.5 text-base text-ink sm:grid-cols-2">
-          <li>ร่าง: {report.summary.draftCount} ใบ</li>
           <li>ในถังขยะ: {report.summary.trashedCount} ใบ</li>
-          <li>ยืนยันแล้วแต่ยังไม่ชำระ: {report.summary.unpaidConfirmedCount} ใบ</li>
+          <li>ยังไม่ชำระ: {report.summary.unpaidCount} ใบ</li>
           <li>ชำระวันอื่น: {report.summary.paidOtherDayCount} ใบ</li>
           <li>ยกเลิกและยังไม่ชำระ: {report.summary.cancelledUnpaidCount} ใบ</li>
         </ul>
         <p className={meta}>
-          ออเดอร์ร่างและออเดอร์ในถังขยะไม่มีเวลาชำระ จึงไม่ถูกนับในยอดของวันนี้
+          ออเดอร์ในถังขยะและออเดอร์ที่ยังไม่ชำระไม่มีเวลาชำระ
+          จึงไม่ถูกนับในยอดของวันนี้
         </p>
       </section>
 
@@ -367,7 +367,6 @@ function ReportOrderCard({
 
 function otherReason(order: ReportOrder): string {
   if (order.inTrash) return "ไม่นับยอด (ถังขยะ)";
-  if (order.status === "draft") return "ไม่นับยอด (ยังเป็นร่าง)";
   if (order.status === "cancelled") return "ไม่นับยอด (ยกเลิก)";
   if (order.paymentStatus === "paid") return "นับยอดในวันที่ชำระ";
   return "ไม่นับยอด (ยังไม่ชำระ)";

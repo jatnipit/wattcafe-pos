@@ -512,12 +512,4 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
     expect(new Set(scheduled)).toEqual(new Set(orders.map((order) => order.id)));
   });
 
-  it("กระดานไม่แสดงใบร่างที่ค้างจาก flow เก่า", async () => {
-    await sql`
-      insert into public.orders (order_number, status, source)
-      values ('LEGACY-0001', 'draft', 'manual')
-    `;
-
-    expect(await listRecentOrders(client)).toEqual([]);
-  });
 });
