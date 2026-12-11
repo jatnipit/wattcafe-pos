@@ -114,162 +114,158 @@ async function OrderContent({
         </p>
       ) : null}
 
-      {editable ? (
-        <OrderEditor key={order.version} order={order} menus={menus} />
-      ) : (
-        <ReadOnlyOrder order={order} viewerRole={viewer.role} />
-      )}
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+        <div className="order-1 flex flex-col gap-6 lg:order-none">
+          {editable ? (
+            <OrderEditor key={order.version} order={order} menus={menus} />
+          ) : (
+            <ReadOnlyOrder order={order} />
+          )}
+        </div>
+
+        <aside className="order-2 flex flex-col gap-4 lg:order-none lg:sticky lg:top-6">
+          <OrderActions
+            orderId={order.id}
+            status={order.status}
+            version={order.version}
+            viewerRole={viewer.role}
+          />
+
+          <PaymentPanel
+            key={order.version}
+            orderId={order.id}
+            orderStatus={order.status}
+            initialVersion={order.version}
+            payment={order.payment}
+            history={order.paymentHistory}
+          />
+        </aside>
+
+        {order.history.length > 0 ? (
+          <section className="order-3 flex flex-col gap-3 lg:order-none">
+            <h2 className={h2}>ประวัติสถานะ</h2>
+            <ul className="flex flex-col gap-2">
+              {order.history.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="rounded-xl border border-line bg-surface px-4 py-3 text-base"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-medium text-ink">
+                      {orderStatusLabels[entry.fromStatus] ?? entry.fromStatus}
+                      {" → "}
+                      {orderStatusLabels[entry.toStatus] ?? entry.toStatus}
+                    </span>
+                    <time dateTime={entry.changedAt} className={meta}>
+                      {formatTimestamp(entry.changedAt)}
+                    </time>
+                  </div>
+                  <p className={`${meta} mt-1`}>
+                    โดย {entry.changedByName ?? "ระบบ"}
+                  </p>
+                  {entry.reason ? (
+                    <p className="mt-1 text-base text-ink">
+                      เหตุผล: {entry.reason}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
     </>
   );
 }
 
-function ReadOnlyOrder({
-  order,
-  viewerRole,
-}: {
-  order: EditableOrder;
-  viewerRole: "staff" | "super_admin";
-}) {
+function ReadOnlyOrder({ order }: { order: EditableOrder }) {
   const total = order.items.reduce(
     (sum, item) => sum + (item.lineTotal ?? 0),
     0,
   );
 
   return (
-    <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-      <div className="order-1 flex flex-col gap-6 lg:order-none">
-        {order.cancelledReason ? (
-          <p className={noticeDanger}>
-            เหตุผลที่ยกเลิก: {order.cancelledReason}
-          </p>
-        ) : null}
+    <>
+      {order.cancelledReason ? (
+        <p className={noticeDanger}>
+          เหตุผลที่ยกเลิก: {order.cancelledReason}
+        </p>
+      ) : null}
 
-        {order.messages.length > 0 ? (
-          <section className="flex flex-col gap-3">
-            <h2 className={h2}>ข้อความต้นฉบับ</h2>
-            <ul className="flex flex-col gap-3">
-              {order.messages.map((message) => (
-                <li
-                  key={message.id}
-                  className="rounded-lg bg-surface-muted px-4 py-3"
-                >
-                  <p className={messageBody}>{message.body}</p>
-                  <time dateTime={message.sentAt} className={messageTime}>
-                    ส่งเมื่อ {formatTimestamp(message.sentAt)}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
+      {order.messages.length > 0 ? (
         <section className="flex flex-col gap-3">
-          <h2 className={h2}>รายการ ({order.items.length})</h2>
-
-          {order.items.length === 0 ? (
-            <p className={`${card} text-base text-ink-muted`}>ไม่มีรายการ</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {order.items.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-baseline justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-base"
-                >
-                  <span className="text-ink">
-                    {item.name}
-                    <span className="ml-2 text-sm text-ink-muted">
-                      {item.quantity} ×{" "}
-                      {item.unitPrice === null
-                        ? "ยังไม่ตั้งราคา"
-                        : formatMoney(item.unitPrice)}
-                    </span>
-                  </span>
-                  <span className="shrink-0 font-medium text-ink">
-                    {item.lineTotal === null
-                      ? "—"
-                      : formatMoney(item.lineTotal)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div
-            className={`${sectionDivider} flex items-baseline justify-between`}
-          >
-            <span className="text-base font-medium text-ink">รวม</span>
-            <span className={totalText}>{formatMoney(total)}</span>
-          </div>
-        </section>
-
-        {order.customerName || order.note ? (
-          <section className={`${card} flex flex-col gap-2 text-base`}>
-            {order.customerName ? (
-              <p>
-                <span className="text-ink-muted">ชื่อลูกค้า: </span>
-                {order.customerName}
-              </p>
-            ) : null}
-            {order.note ? (
-              <p>
-                <span className="text-ink-muted">หมายเหตุ: </span>
-                {order.note}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-      </div>
-
-      <aside className="order-2 flex flex-col gap-4 lg:order-none lg:sticky lg:top-6">
-        <OrderActions
-          orderId={order.id}
-          status={order.status}
-          version={order.version}
-          viewerRole={viewerRole}
-        />
-
-        <PaymentPanel
-          key={order.version}
-          orderId={order.id}
-          orderStatus={order.status}
-          initialVersion={order.version}
-          payment={order.payment}
-          history={order.paymentHistory}
-        />
-      </aside>
-
-      {order.history.length > 0 ? (
-        <section className="order-3 flex flex-col gap-3 lg:order-none">
-          <h2 className={h2}>ประวัติสถานะ</h2>
-          <ul className="flex flex-col gap-2">
-            {order.history.map((entry) => (
+          <h2 className={h2}>ข้อความต้นฉบับ</h2>
+          <ul className="flex flex-col gap-3">
+            {order.messages.map((message) => (
               <li
-                key={entry.id}
-                className="rounded-xl border border-line bg-surface px-4 py-3 text-base"
+                key={message.id}
+                className="rounded-lg bg-surface-muted px-4 py-3"
               >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-medium text-ink">
-                    {orderStatusLabels[entry.fromStatus] ?? entry.fromStatus}
-                    {" → "}
-                    {orderStatusLabels[entry.toStatus] ?? entry.toStatus}
-                  </span>
-                  <time dateTime={entry.changedAt} className={meta}>
-                    {formatTimestamp(entry.changedAt)}
-                  </time>
-                </div>
-                <p className={`${meta} mt-1`}>
-                  โดย {entry.changedByName ?? "ระบบ"}
-                </p>
-                {entry.reason ? (
-                  <p className="mt-1 text-base text-ink">
-                    เหตุผล: {entry.reason}
-                  </p>
-                ) : null}
+                <p className={messageBody}>{message.body}</p>
+                <time dateTime={message.sentAt} className={messageTime}>
+                  ส่งเมื่อ {formatTimestamp(message.sentAt)}
+                </time>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
-    </div>
+
+      <section className="flex flex-col gap-3">
+        <h2 className={h2}>รายการ ({order.items.length})</h2>
+
+        {order.items.length === 0 ? (
+          <p className={`${card} text-base text-ink-muted`}>ไม่มีรายการ</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {order.items.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-baseline justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-base"
+              >
+                <span className="text-ink">
+                  {item.name}
+                  <span className="ml-2 text-sm text-ink-muted">
+                    {item.quantity} ×{" "}
+                    {item.unitPrice === null
+                      ? "ยังไม่ตั้งราคา"
+                      : formatMoney(item.unitPrice)}
+                  </span>
+                </span>
+                <span className="shrink-0 font-medium text-ink">
+                  {item.lineTotal === null
+                    ? "—"
+                    : formatMoney(item.lineTotal)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div
+          className={`${sectionDivider} flex items-baseline justify-between`}
+        >
+          <span className="text-base font-medium text-ink">รวม</span>
+          <span className={totalText}>{formatMoney(total)}</span>
+        </div>
+      </section>
+
+      {order.customerName || order.note ? (
+        <section className={`${card} flex flex-col gap-2 text-base`}>
+          {order.customerName ? (
+            <p>
+              <span className="text-ink-muted">ชื่อลูกค้า: </span>
+              {order.customerName}
+            </p>
+          ) : null}
+          {order.note ? (
+            <p>
+              <span className="text-ink-muted">หมายเหตุ: </span>
+              {order.note}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </>
   );
 }
