@@ -13,6 +13,7 @@ import { hashLinkCode } from "@/src/line/link";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { runDailyPurge } from "@/src/orders/purge";
+import { listReceivedOrdersForLine } from "@/src/orders/received-orders";
 
 /** รอให้หน้าต่างรวมข้อความ 10 วินาทีปิดก่อนเติมรายการ fallback */
 const INTAKE_WINDOW_MS = 10_000;
@@ -59,7 +60,8 @@ async function finalizeIntakeLater(
  * สร้าง dependency ตอนรับคำขอ ไม่ใช่ตอน import เพื่อให้ build ไม่ต้องมี env
  * และเพื่อให้คำขอแรกหลัง deploy ยังอ่านค่าใหม่ได้
  *
- * ขาออกมีเฉพาะ reply token ของคำสั่งผูก LINE (ADR-0009) ไม่มี push
+ * ขาออกมีเฉพาะ reply token ของคำสั่งผูก LINE และคำสั่งรายการออเดอร์ (ADR-0009)
+ * ไม่มีการ push/multicast/broadcast
  */
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -77,6 +79,8 @@ export async function POST(request: Request): Promise<Response> {
       hashLinkCode: (code) => hashLinkCode(pepper, code),
       redeemLinkCode: (input) => redeemLineLinkCode(client, input),
       reply: (input) => replyClient.reply(input),
+      loadReceivedOrders: () => listReceivedOrdersForLine(client),
+      appBaseUrl: requireEnv("APP_BASE_URL"),
       runPurge: () => runDailyPurge(client),
       scheduleIntakeFinalize: (orderIds) => {
         try {

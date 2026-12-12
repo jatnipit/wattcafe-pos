@@ -52,9 +52,11 @@ async function withLineEnv(
     secret: process.env.LINE_CHANNEL_SECRET,
     token: process.env.LINE_CHANNEL_ACCESS_TOKEN,
     pepper: process.env.LINE_LINK_CODE_PEPPER,
+    appBaseUrl: process.env.APP_BASE_URL,
   };
 
   process.env.LINE_CHANNEL_SECRET = CHANNEL_SECRET;
+  process.env.APP_BASE_URL = "https://test.example";
 
   if (values.token === null) {
     delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -75,6 +77,7 @@ async function withLineEnv(
       ["LINE_CHANNEL_SECRET", previous.secret],
       ["LINE_CHANNEL_ACCESS_TOKEN", previous.token],
       ["LINE_LINK_CODE_PEPPER", previous.pepper],
+      ["APP_BASE_URL", previous.appBaseUrl],
     ] as const) {
       if (value === undefined) {
         delete process.env[name];

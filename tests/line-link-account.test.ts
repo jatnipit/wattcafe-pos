@@ -8,6 +8,7 @@ import {
   unlinkLineAccount,
 } from "@/src/auth/line-links";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
+import type { LineMessage } from "@/src/line/client";
 import { hashLinkCode } from "@/src/line/link";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 
@@ -91,7 +92,12 @@ async function issueCode(accountId: string): Promise<string> {
   return result.code;
 }
 
-function webhook(reply: (input: { replyToken: string; text: string }) => Promise<void>) {
+function webhook(
+  reply: (input: {
+    replyToken: string;
+    messages: LineMessage[];
+  }) => Promise<void>,
+) {
   return createTestWebhook({
     channelSecret: CHANNEL_SECRET,
     store: createSupabaseMessageStore(client),
@@ -104,12 +110,24 @@ function webhook(reply: (input: { replyToken: string; text: string }) => Promise
 }
 
 function replyRecorder() {
-  const replies: { replyToken: string; text: string }[] = [];
+  const replies: {
+    replyToken: string;
+    messages: LineMessage[];
+    text: string;
+  }[] = [];
 
   return {
     replies,
-    reply: async (input: { replyToken: string; text: string }) => {
-      replies.push(input);
+    reply: async (input: {
+      replyToken: string;
+      messages: LineMessage[];
+    }) => {
+      replies.push({
+        ...input,
+        text: input.messages
+          .flatMap((message) => (message.type === "text" ? [message.text] : []))
+          .join("\n"),
+      });
     },
   };
 }
@@ -124,7 +142,10 @@ function nextEventId(): string {
 async function send(
   userId: string,
   text: string,
-  reply: (input: { replyToken: string; text: string }) => Promise<void>,
+  reply: (input: {
+    replyToken: string;
+    messages: LineMessage[];
+  }) => Promise<void>,
   replyToken = `rt-${eventCounter}`,
 ) {
   return webhook(reply)(

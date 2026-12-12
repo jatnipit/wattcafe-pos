@@ -2,12 +2,18 @@ import type {
   LinkedStaff,
   RedeemLineLinkInput,
 } from "@/src/auth/line-links";
+import type { LineMessage } from "@/src/line/client";
 import { parseWebhookPayload } from "@/src/line/events";
 import {
   linkReplyText,
   parseLinkCommand,
   type LinkRedeemResult,
 } from "@/src/line/link";
+import {
+  buildReceivedOrdersMessage,
+  isReceivedOrdersCommand,
+  type ReceivedOrderCard,
+} from "@/src/line/received-orders";
 import type { MatchDictionary } from "@/src/matching/types";
 import type {
   IntakeDeps,
@@ -42,7 +48,14 @@ export type WebhookHandlerDeps = {
   /**
    * ตอบกลับด้วย reply token เท่านั้น ห้ามมี push แทนเมื่อ token ใช้ไม่ได้
    */
-  reply: (input: { replyToken: string; text: string }) => Promise<void>;
+  reply: (input: {
+    replyToken: string;
+    messages: LineMessage[];
+  }) => Promise<void>;
+  /** ออเดอร์ Received สำหรับคำสั่ง `รายการออเดอร์` เรียงเก่าสุดก่อน */
+  loadReceivedOrders: () => Promise<ReceivedOrderCard[]>;
+  /** URL ฐานของเว็บ ใช้ทำลิงก์แก้ไข/เปิดกระดานใน Flex */
+  appBaseUrl: string;
   /**
    * ตั้งเวลาปิดหน้าต่าง intake หลังตอบ LINE แล้ว
    *
@@ -69,7 +82,31 @@ export type WebhookSummary = {
   linked: number;
   /** คำสั่งผูกที่ถูกปฏิเสธ (รหัสผิด/หมดอายุ/ชนกัน/จำกัดครั้ง) */
   linkFailed: number;
+  /** จำนวนคำสั่ง `รายการออเดอร์` ที่ตอบกลับแล้ว */
+  listed: number;
 };
+
+/**
+ * ตอบกลับด้วย reply token โดยไม่ทำให้ webhook ล้มเมื่อ token ใช้ไม่ได้
+ *
+ * ห้ามเปลี่ยนไป push แทน (ADR-0009)
+ */
+async function replySafely(
+  deps: WebhookHandlerDeps,
+  label: string,
+  replyToken: string | undefined,
+  messages: LineMessage[],
+): Promise<void> {
+  if (!replyToken) return;
+
+  try {
+    await deps.reply({ replyToken, messages });
+  } catch (error) {
+    if (process.env.NODE_ENV !== "test") {
+      console.error(label, error);
+    }
+  }
+}
 
 /**
  * สร้าง handler ของ POST /api/line/webhook
@@ -114,6 +151,7 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       ignored: 0,
       linked: 0,
       linkFailed: 0,
+      listed: 0,
     };
 
     try {
@@ -167,19 +205,12 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
             }
 
             // คำสั่งผูกต้องไม่กลายเป็นออเดอร์ ไม่ว่าจะสำเร็จหรือไม่
-            if (event.replyToken) {
-              try {
-                await deps.reply({
-                  replyToken: event.replyToken,
-                  text: linkReplyText(result),
-                });
-              } catch (error) {
-                // reply token ใช้ได้ครั้งเดียวและอายุสั้น: ห้ามเปลี่ยนไป push แทน
-                if (process.env.NODE_ENV !== "test") {
-                  console.error("line link reply failed", error);
-                }
-              }
-            }
+            await replySafely(
+              deps,
+              "line link reply failed",
+              event.replyToken,
+              [{ type: "text", text: linkReplyText(result) }],
+            );
 
             continue;
           }
@@ -188,6 +219,26 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
           if (!staff) {
             // ผู้ส่งไม่ผูก: ไม่บันทึก ไม่สร้างออเดอร์ และไม่ตอบ
             summary.ignored += 1;
+            continue;
+          }
+
+          if (isReceivedOrdersCommand(body)) {
+            // คำสั่งต้องไม่ถูกบันทึกเป็นข้อความหรือสร้างออเดอร์
+            const orders = await deps.loadReceivedOrders();
+            summary.listed += 1;
+
+            await replySafely(
+              deps,
+              "line received orders reply failed",
+              event.replyToken,
+              [
+                buildReceivedOrdersMessage({
+                  orders,
+                  appBaseUrl: deps.appBaseUrl,
+                }),
+              ],
+            );
+
             continue;
           }
 

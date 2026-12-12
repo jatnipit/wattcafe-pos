@@ -7,9 +7,25 @@
  * ห้ามเปลี่ยนไป push แทน
  */
 
+export type LineTextMessage = {
+  type: "text";
+  text: string;
+};
+
+export type LineFlexMessage = {
+  type: "flex";
+  altText: string;
+  contents: Record<string, unknown>;
+};
+
+export type LineMessage = LineTextMessage | LineFlexMessage;
+
+/** LINE รับได้สูงสุด 5 message objects ต่อการตอบหนึ่งครั้ง */
+export const MAX_MESSAGES_PER_REPLY = 5;
+
 export type LineReplyInput = {
   replyToken: string;
-  text: string;
+  messages: LineMessage[];
 };
 
 export type LineReplyClient = {
@@ -38,9 +54,20 @@ export function createLineReplyClient(options: {
   const doFetch = options.fetch ?? fetch;
 
   return {
-    async reply({ replyToken, text }: LineReplyInput) {
+    async reply({ replyToken, messages }: LineReplyInput) {
       if (!replyToken) {
         throw new LineReplyError("reply token ว่าง", 400);
+      }
+
+      if (messages.length === 0) {
+        throw new LineReplyError("ไม่มีข้อความที่จะตอบ", 400);
+      }
+
+      if (messages.length > MAX_MESSAGES_PER_REPLY) {
+        throw new LineReplyError(
+          `ส่งได้สูงสุด ${MAX_MESSAGES_PER_REPLY} ข้อความต่อครั้ง`,
+          400,
+        );
       }
 
       const response = await doFetch(REPLY_ENDPOINT, {
@@ -49,10 +76,7 @@ export function createLineReplyClient(options: {
           authorization: `Bearer ${options.accessToken}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          replyToken,
-          messages: [{ type: "text", text }],
-        }),
+        body: JSON.stringify({ replyToken, messages }),
       });
 
       if (!response.ok) {
