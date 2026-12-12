@@ -173,11 +173,7 @@ export function OrderDetail({ order, menus, viewerRole }: Props) {
   }
 
   async function confirmDelivered() {
-    const ok = await send(
-      "delivered",
-      undefined,
-      confirmVersion ?? undefined,
-    );
+    const ok = await send("delivered", undefined, confirmVersion ?? undefined);
     if (ok) {
       setConfirmOpen(false);
       setConfirmVersion(null);
@@ -278,15 +274,13 @@ export function OrderDetail({ order, menus, viewerRole }: Props) {
 
       {order.unmatched ? (
         <p className={noticeInfo}>
-          ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก ·
-          ถ้าไม่มีรายการจริง ระบบใช้ข้อความต้นฉบับเป็นรายการเริ่มต้น
+          ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก · ถ้าไม่มีรายการจริง
+          ระบบใช้ข้อความต้นฉบับเป็นรายการเริ่มต้น
         </p>
       ) : null}
 
       {order.cancelledReason ? (
-        <p className={noticeDanger}>
-          เหตุผลที่ยกเลิก: {order.cancelledReason}
-        </p>
+        <p className={noticeDanger}>เหตุผลที่ยกเลิก: {order.cancelledReason}</p>
       ) : null}
 
       {!advance ? <p className={noticeInfo}>{terminalMessage}</p> : null}
@@ -338,13 +332,11 @@ export function OrderDetail({ order, menus, viewerRole }: Props) {
           />
         </aside>
 
-        {order.history.length > 0 ? (
-          <HistoryBlock order={order} />
-        ) : null}
+        {order.history.length > 0 ? <HistoryBlock order={order} /> : null}
       </div>
 
       {advance ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
             {stickyError ? (
               <p role="alert" className={noticeDanger}>
@@ -519,9 +511,7 @@ function ReadOnlyItems({ order }: { order: EditableOrder }) {
                   ) : null}
                 </span>
                 <span className="shrink-0 font-medium text-ink">
-                  {item.lineTotal === null
-                    ? "—"
-                    : formatMoney(item.lineTotal)}
+                  {item.lineTotal === null ? "—" : formatMoney(item.lineTotal)}
                 </span>
               </li>
             ))}

@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  allowedDevOrigins: ["supplier-ultra-chirpy.ngrok-free.dev"],
   experimental: {
     agentFeedback: true,
     agentUpgrade: "security",
