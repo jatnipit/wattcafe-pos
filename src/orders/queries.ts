@@ -23,12 +23,17 @@ export type BoardOrder = {
   id: string;
   orderNumber: string;
   status: string;
+  version: number;
   senderLineUserId: string | null;
   createdAt: string;
   lastMessageAt: string | null;
+  source: string;
+  /** เวลาที่เข้าสถานะปัจจุบัน — received ใช้ createdAt */
+  statusChangedAt: string;
   total: number;
   /** true = ข้อความนี้ไม่ได้ระบุเมนูที่ระบบรู้จัก */
   unmatched: boolean;
+  paymentStatus: PaymentStatus;
   items: BoardOrderItem[];
   messages: BoardMessage[];
 };
@@ -37,9 +42,11 @@ type OrderRow = {
   id: string;
   order_number: string;
   status: string;
+  version: number;
   sender_line_user_id: string | null;
   created_at: string;
   last_message_at: string | null;
+  source: string;
   intake_unmatched: boolean;
 };
 
@@ -74,52 +81,55 @@ function optionNames(snapshot: unknown): string[] {
   });
 }
 
+const BOARD_ORDER_COLUMNS =
+  "id, order_number, status, version, sender_line_user_id, created_at, " +
+  "last_message_at, source, intake_unmatched";
+
+/** สถานะที่ยังต้องทำงานต่อ — ใช้กรองกระดานหลัก */
+export const ACTIVE_ORDER_STATUSES = ["received", "delivering"] as const;
+
 /**
- * ออเดอร์ล่าสุดสำหรับกระดาน พร้อมข้อความต้นฉบับและรายการที่เสนอ
+ * เติมข้อความต้นฉบับ รายการ และสถานะการชำระเงินให้แถวออเดอร์
  *
- * ข้อความทุกข้อความของใบถูกเรียงตามเวลาที่ LINE ส่ง (sent_at) ไม่ใช่เวลาที่รับ
- * เพื่อให้ร้านอ่านลำดับที่ลูกค้าพิมพ์จริง
+ * ทุกการอ่านของกระดานผ่านฟังก์ชันนี้ เพื่อให้รูปทรงข้อมูลเหมือนกันเสมอ
  */
-export async function listRecentOrders(
+async function hydrateBoardOrders(
   client: SupabaseClient,
-  limit = 50,
+  orders: OrderRow[],
 ): Promise<BoardOrder[]> {
-  const { data: orderData, error: orderError } = await client
-    .from("orders")
-    .select(
-      "id, order_number, status, sender_line_user_id, created_at, " +
-        "last_message_at, intake_unmatched",
-    )
-    .is("deleted_at", null)
-    .order("last_message_at", { ascending: false, nullsFirst: false })
-    .limit(limit);
-
-  if (orderError) throw orderError;
-
-  const orders = (orderData ?? []) as unknown as OrderRow[];
   if (orders.length === 0) return [];
 
   const orderIds = orders.map((order) => order.id);
 
-  const [itemsResult, messagesResult] = await Promise.all([
-    client
-      .from("order_items")
-      .select(
-        "id, order_id, name, quantity, unit_price, line_total, options_snapshot",
-      )
-      .in("order_id", orderIds)
-      .order("created_at", { ascending: true }),
-    client
-      .from("messages")
-      .select(
-        "id, order_id, body, sent_at, received_at, sender_line_user_id",
-      )
-      .in("order_id", orderIds)
-      .order("sent_at", { ascending: true }),
-  ]);
+  const [itemsResult, messagesResult, paymentResult, historyResult] =
+    await Promise.all([
+      client
+        .from("order_items")
+        .select(
+          "id, order_id, name, quantity, unit_price, line_total, options_snapshot",
+        )
+        .in("order_id", orderIds)
+        .order("created_at", { ascending: true }),
+      client
+        .from("messages")
+        .select(
+          "id, order_id, body, sent_at, received_at, sender_line_user_id",
+        )
+        .in("order_id", orderIds)
+        .order("sent_at", { ascending: true }),
+      client.from("payment").select("order_id, status").in("order_id", orderIds),
+      // ประวัติสถานะใช้บอกว่าใบนี้เข้าสถานะปัจจุบันเมื่อไร (FR-043)
+      client
+        .from("order_status_history")
+        .select("order_id, changed_at")
+        .in("order_id", orderIds)
+        .order("changed_at", { ascending: true }),
+    ]);
 
   if (itemsResult.error) throw itemsResult.error;
   if (messagesResult.error) throw messagesResult.error;
+  if (paymentResult.error) throw paymentResult.error;
+  if (historyResult.error) throw historyResult.error;
 
   const itemsByOrder = new Map<string, BoardOrderItem[]>();
   for (const row of (itemsResult.data ?? []) as unknown as OrderItemRow[]) {
@@ -149,6 +159,23 @@ export async function listRecentOrders(
     messagesByOrder.set(row.order_id, list);
   }
 
+  const paymentByOrder = new Map<string, PaymentStatus>();
+  for (const row of (paymentResult.data ?? []) as unknown as {
+    order_id: string;
+    status: string;
+  }[]) {
+    paymentByOrder.set(row.order_id, row.status as PaymentStatus);
+  }
+
+  // ไล่จากเก่าไปใหม่ ค่าสุดท้ายของแต่ละใบคือสถานะปัจจุบัน
+  const statusChangedByOrder = new Map<string, string>();
+  for (const row of (historyResult.data ?? []) as unknown as {
+    order_id: string;
+    changed_at: string;
+  }[]) {
+    statusChangedByOrder.set(row.order_id, row.changed_at);
+  }
+
   return orders.map((order) => {
     const items = itemsByOrder.get(order.id) ?? [];
 
@@ -156,15 +183,157 @@ export async function listRecentOrders(
       id: order.id,
       orderNumber: order.order_number,
       status: order.status,
+      version: order.version,
       senderLineUserId: order.sender_line_user_id,
       createdAt: order.created_at,
       lastMessageAt: order.last_message_at,
+      source: order.source,
+      statusChangedAt:
+        statusChangedByOrder.get(order.id) ?? order.created_at,
       total: items.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
       unmatched: order.intake_unmatched,
+      paymentStatus: paymentByOrder.get(order.id) ?? "unpaid",
       items,
       messages: messagesByOrder.get(order.id) ?? [],
     };
   });
+}
+
+/**
+ * ใบที่ยังไม่จบ — ไม่จำกัดจำนวนตามช่วงเวลา
+ *
+ * กระดานต้องเห็นงานที่ค้างทั้งหมด แม้วันนั้นจะมีใบจบแล้วเกิน 50 ใบ
+ * ของเดิมจำกัด 50 ใบรวมทุกสถานะ ทำให้ใบ active ถูกตัดออกจากกระดานได้
+ */
+export async function listActiveOrders(
+  client: SupabaseClient,
+): Promise<BoardOrder[]> {
+  const { data, error } = await client
+    .from("orders")
+    .select(BOARD_ORDER_COLUMNS)
+    .is("deleted_at", null)
+    .in("status", [...ACTIVE_ORDER_STATUSES])
+    .order("created_at", { ascending: true })
+    .limit(200);
+
+  if (error) throw error;
+
+  return hydrateBoardOrders(client, (data ?? []) as unknown as OrderRow[]);
+}
+
+/**
+ * ออเดอร์ล่าสุดทุกสถานะ (seam เดิมของเทสต์กระดาน)
+ *
+ * กระดานจริงใช้ `listActiveOrders` + `listCompletedOrdersSince` แทน
+ * แต่ฟังก์ชันนี้คงพฤติกรรมเดิมไว้ให้เทสต์ตรวจถังขยะและลำดับข้อความ
+ */
+export async function listRecentOrders(
+  client: SupabaseClient,
+  limit = 50,
+): Promise<BoardOrder[]> {
+  const { data: orderData, error: orderError } = await client
+    .from("orders")
+    .select(BOARD_ORDER_COLUMNS)
+    .is("deleted_at", null)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(limit);
+
+  if (orderError) throw orderError;
+
+  return hydrateBoardOrders(
+    client,
+    (orderData ?? []) as unknown as OrderRow[],
+  );
+}
+
+export type DoneOrder = {
+  id: string;
+  orderNumber: string;
+  status: string;
+  total: number;
+  /** เวลาที่ใบจบ — delivered_at หรือ cancelled_at */
+  completedAt: string;
+};
+
+type DoneOrderRow = {
+  id: string;
+  order_number: string;
+  status: string;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+};
+
+/**
+ * ใบที่จบแล้วตั้งแต่ `since` สำหรับแท็บ "จบแล้ว" ของกระดาน
+ *
+ * แยก query ตามสถานะเพราะการเรียงตามคอลัมน์เวลาที่ต่างกันทำใน SQL ตรง ๆ ไม่ได้
+ * และไม่ดึงข้อความลูกค้าเพราะการ์ดแบบย่อไม่อ่าน
+ */
+export async function listCompletedOrdersSince(
+  client: SupabaseClient,
+  since: Date,
+): Promise<DoneOrder[]> {
+  const sinceIso = since.toISOString();
+
+  const [deliveredResult, cancelledResult] = await Promise.all([
+    client
+      .from("orders")
+      .select("id, order_number, status, delivered_at, cancelled_at")
+      .is("deleted_at", null)
+      .eq("status", "delivered")
+      .gte("delivered_at", sinceIso)
+      .order("delivered_at", { ascending: false })
+      .limit(200),
+    client
+      .from("orders")
+      .select("id, order_number, status, delivered_at, cancelled_at")
+      .is("deleted_at", null)
+      .eq("status", "cancelled")
+      .gte("cancelled_at", sinceIso)
+      .order("cancelled_at", { ascending: false })
+      .limit(200),
+  ]);
+
+  if (deliveredResult.error) throw deliveredResult.error;
+  if (cancelledResult.error) throw cancelledResult.error;
+
+  const rows = [
+    ...((deliveredResult.data ?? []) as unknown as DoneOrderRow[]),
+    ...((cancelledResult.data ?? []) as unknown as DoneOrderRow[]),
+  ];
+
+  if (rows.length === 0) return [];
+
+  const { data: itemData, error: itemError } = await client
+    .from("order_items")
+    .select("order_id, line_total")
+    .in(
+      "order_id",
+      rows.map((row) => row.id),
+    );
+
+  if (itemError) throw itemError;
+
+  const totals = new Map<string, number>();
+  for (const item of (itemData ?? []) as unknown as {
+    order_id: string;
+    line_total: number | null;
+  }[]) {
+    totals.set(
+      item.order_id,
+      (totals.get(item.order_id) ?? 0) + (item.line_total ?? 0),
+    );
+  }
+
+  return rows
+    .map((row) => ({
+      id: row.id,
+      orderNumber: row.order_number,
+      status: row.status,
+      total: totals.get(row.id) ?? 0,
+      completedAt: row.delivered_at ?? row.cancelled_at ?? "",
+    }))
+    .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 }
 
 export type EditableOrderItem = {

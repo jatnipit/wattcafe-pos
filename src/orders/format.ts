@@ -12,6 +12,14 @@ export const paymentStatusLabels: Record<string, string> = {
   paid: "ชำระแล้ว",
 };
 
+/** ป้ายบอกว่าเวลาใต้ป้ายสถานะคือเวลาไหน (FR-043) */
+export const orderStatusChangedLabels: Record<string, string> = {
+  received: "รับเข้า",
+  delivering: "เริ่มส่ง",
+  delivered: "ส่งสำเร็จ",
+  cancelled: "ยกเลิก",
+};
+
 export const paymentMethodLabels: Record<string, string> = {
   cash: "เงินสด",
   transfer: "โอน",

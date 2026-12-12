@@ -1,18 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import {
   formatMoney,
   formatSatangInput,
-  formatTimestamp,
   parseBahtInput,
 } from "@/src/orders/format";
 import type { EditableOrder, MenuChoice } from "@/src/orders/queries";
 import {
   buttonDanger,
-  buttonSecondary,
   buttonSecondaryCompact,
   buttonDangerCompact,
   card,
@@ -20,8 +24,6 @@ import {
   fieldLabel,
   h2,
   input,
-  messageBody,
-  messageTime,
   meta,
   metaSoft,
   noticeDanger,
@@ -45,6 +47,15 @@ type EditableItem = {
 type ApiResponse = {
   order?: { version?: number };
   error?: { code?: string; message?: string };
+};
+
+export type SaveResult = { version: number } | { error: string };
+
+export type OrderEditorHandle = {
+  /** บันทึกแล้วคืน version ใหม่ หรือข้อความผิดพลาดเมื่อไม่สำเร็จ */
+  save: () => Promise<SaveResult>;
+  /** คืนค่าฟอร์มกลับเป็นข้อมูลจากเซิร์ฟเวอร์ (ใช้ตอน "ทิ้งการแก้ไข") */
+  reset: () => void;
 };
 
 let itemKeyCounter = 0;
@@ -74,13 +85,46 @@ function parseOptionNames(value: string): { name: string }[] {
     .map((name) => ({ name }));
 }
 
-export function OrderEditor({
-  order,
-  menus,
-}: {
-  order: EditableOrder;
-  menus: MenuChoice[];
-}) {
+function signatureOf(
+  customerName: string,
+  note: string,
+  items: EditableItem[],
+): string {
+  return JSON.stringify({
+    customerName,
+    note,
+    items: items.map((item) => ({
+      menuId: item.menuId,
+      messageId: item.messageId,
+      name: item.name,
+      quantity: item.quantity,
+      price: item.price,
+      options: item.options,
+    })),
+  });
+}
+
+/**
+ * ตัวแก้ไขรายการออเดอร์
+ *
+ * ปุ่มบันทึกอยู่ใน sticky bar ของหน้า detail จึงผูกผ่าน `form` attribute
+ * และรายงานสถานะ "มีการแก้ไขค้าง" ให้หน้าพ่อแม่เพื่อกันการเปลี่ยนสถานะ
+ * โดยไม่ตั้งใจ
+ */
+export const OrderEditor = forwardRef<
+  OrderEditorHandle,
+  {
+    order: EditableOrder;
+    menus: MenuChoice[];
+    formId: string;
+    onDirtyChange?: (dirty: boolean) => void;
+    onSavingChange?: (saving: boolean) => void;
+    onErrorChange?: (message: string | null) => void;
+  }
+>(function OrderEditor(
+  { order, menus, formId, onDirtyChange, onSavingChange, onErrorChange },
+  ref,
+) {
   const router = useRouter();
 
   const [version, setVersion] = useState(order.version);
@@ -92,6 +136,19 @@ export function OrderEditor({
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // เก็บลายเซ็นของข้อมูลตั้งต้นไว้เทียบว่ามีอะไรเปลี่ยนหรือยัง
+  const baseline = useRef<string | null>(null);
+  if (baseline.current === null) {
+    baseline.current = signatureOf(customerName, note, items);
+  }
+
+  const signature = signatureOf(customerName, note, items);
+  const dirty = signature !== baseline.current;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const total = items.reduce((sum, item) => {
     const price = parseBahtInput(item.price);
@@ -139,6 +196,23 @@ export function OrderEditor({
     setItems((current) => current.filter((item) => item.key !== key));
   }
 
+  function reset() {
+    const initialItems = order.items.map(toEditableItem);
+
+    setCustomerName(order.customerName ?? "");
+    setNote(order.note ?? "");
+    setItems(initialItems);
+    setError(null);
+    setNotice(null);
+    onErrorChange?.(null);
+    baseline.current = signatureOf(
+      order.customerName ?? "",
+      order.note ?? "",
+      initialItems,
+    );
+    onDirtyChange?.(false);
+  }
+
   function buildBody() {
     return {
       version,
@@ -155,46 +229,54 @@ export function OrderEditor({
     };
   }
 
-  /** บันทึกแล้วคืน version ใหม่ หรือ null เมื่อไม่สำเร็จ */
-  async function persist(): Promise<number | null> {
-    const response = await fetch(`/api/orders/${order.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(buildBody()),
-    });
+  async function handleSave(): Promise<SaveResult> {
+    if (busy !== null) return { error: "กำลังบันทึกอยู่ กรุณารอสักครู่" };
 
-    const data = (await response.json()) as ApiResponse;
-
-    if (!response.ok) {
-      setError(data.error?.message ?? "บันทึกไม่สำเร็จ");
-      return null;
-    }
-
-    const nextVersion = data.order?.version;
-    if (typeof nextVersion !== "number") {
-      setError("คำตอบจากเซิร์ฟเวอร์ไม่ถูกต้อง");
-      return null;
-    }
-
-    setVersion(nextVersion);
-    return nextVersion;
-  }
-
-  async function handleSave() {
     setBusy("save");
+    onSavingChange?.(true);
     setError(null);
     setNotice(null);
+    onErrorChange?.(null);
 
     try {
-      const nextVersion = await persist();
-      if (nextVersion !== null) {
-        setNotice("บันทึกแล้ว");
-        router.refresh();
+      const response = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(buildBody()),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        const message = data.error?.message ?? "บันทึกไม่สำเร็จ";
+        setError(message);
+        onErrorChange?.(message);
+        return { error: message };
       }
+
+      const nextVersion = data.order?.version;
+      if (typeof nextVersion !== "number") {
+        const message = "คำตอบจากเซิร์ฟเวอร์ไม่ถูกต้อง";
+        setError(message);
+        onErrorChange?.(message);
+        return { error: message };
+      }
+
+      setVersion(nextVersion);
+      baseline.current = signatureOf(customerName, note, items);
+      setNotice("บันทึกแล้ว");
+      onDirtyChange?.(false);
+      onErrorChange?.(null);
+      router.refresh();
+      return { version: nextVersion };
     } catch {
-      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
+      const message = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
+      setError(message);
+      onErrorChange?.(message);
+      return { error: message };
     } finally {
       setBusy(null);
+      onSavingChange?.(false);
     }
   }
 
@@ -234,60 +316,17 @@ export function OrderEditor({
     }
   }
 
+  useImperativeHandle(ref, () => ({ save: handleSave, reset }));
+
   return (
-    <div className="flex flex-col gap-6">
-      <section className={`${card} flex flex-col gap-4`}>
-        <h2 className={h2}>ข้อมูลลูกค้า</h2>
-
-        <label className="flex flex-col gap-1.5">
-          <span className={fieldLabel}>ชื่อลูกค้า</span>
-          <input
-            suppressHydrationWarning
-            value={customerName}
-            onChange={(event) => setCustomerName(event.target.value)}
-            maxLength={120}
-            placeholder="ไม่บังคับ"
-            className={input}
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className={fieldLabel}>หมายเหตุ</span>
-          <textarea
-            suppressHydrationWarning
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            maxLength={500}
-            rows={2}
-            placeholder="ไม่บังคับ"
-            className={`${input} py-3`}
-          />
-        </label>
-      </section>
-
-      {order.messages.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <h2 className={h2}>ข้อความต้นฉบับ</h2>
-          <ul className="flex flex-col gap-3">
-            {order.messages.map((message) => (
-              <li
-                key={message.id}
-                className="rounded-lg bg-surface-muted px-4 py-3"
-              >
-                <p className={messageBody}>{message.body}</p>
-                <time dateTime={message.sentAt} className={messageTime}>
-                  ส่งเมื่อ {formatTimestamp(message.sentAt)}
-                </time>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <p className={emptyState}>
-          ออเดอร์นี้สร้างเองจากหน้าร้าน ไม่มีข้อความจากลูกค้า
-        </p>
-      )}
-
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSave();
+      }}
+      className="flex flex-col gap-6"
+    >
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={h2}>รายการ ({items.length})</h2>
@@ -426,6 +465,35 @@ export function OrderEditor({
         </p>
       </section>
 
+      <section className={`${card} flex flex-col gap-4`}>
+        <h2 className={h2}>ข้อมูลลูกค้า</h2>
+
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>ชื่อลูกค้า</span>
+          <input
+            suppressHydrationWarning
+            value={customerName}
+            onChange={(event) => setCustomerName(event.target.value)}
+            maxLength={120}
+            placeholder="ไม่บังคับ"
+            className={input}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabel}>หมายเหตุ</span>
+          <textarea
+            suppressHydrationWarning
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={500}
+            rows={2}
+            placeholder="ไม่บังคับ"
+            className={`${input} py-3`}
+          />
+        </label>
+      </section>
+
       {error ? (
         <p role="alert" className={noticeDanger}>
           {error}
@@ -438,32 +506,21 @@ export function OrderEditor({
         </p>
       ) : null}
 
-      <div className={`${sectionDivider} flex flex-col gap-3 sm:flex-row`}>
+      <div className={sectionDivider}>
         <button
           suppressHydrationWarning
           type="button"
-          onClick={handleSave}
+          onClick={() => void handleDelete()}
           disabled={busy !== null}
-          className={`${buttonSecondary} w-full sm:w-auto`}
-        >
-          {busy === "save" ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
-        </button>
-
-        <button
-          suppressHydrationWarning
-          type="button"
-          onClick={handleDelete}
-          disabled={busy !== null}
-          className={`${buttonDanger} w-full sm:ml-auto sm:w-auto`}
+          className={`${buttonDanger} w-full sm:w-auto`}
         >
           {busy === "delete" ? "กำลังย้าย..." : "ย้ายไปถังขยะ"}
         </button>
+        <p className={`${metaSoft} mt-2`}>
+          ใบที่ย้ายไปถังขยะยังกู้คืนได้ภายใน 45 วัน
+          และจะไม่ถูกนับบนกระดานหรือยอดขาย
+        </p>
       </div>
-
-      <p className={metaSoft}>
-        ใบที่ย้ายไปถังขยะยังกู้คืนได้ภายใน 45 วัน
-        และจะไม่ถูกนับบนกระดานหรือยอดขาย
-      </p>
-    </div>
+    </form>
   );
-}
+});

@@ -5,11 +5,19 @@
  * ตัวอักษรไทยอ่านง่าย, ขอบบาง ไม่มีเงา และสีส้มใช้เฉพาะสิ่งที่ต้องลงมือ
  */
 
+/**
+ * หน้าเว็บทั่วไป — เผื่อที่ด้านล่างบนมือถือให้ bottom tabs ไม่ทับเนื้อหา
+ * (`md` ขึ้นไปไม่มี bottom tabs จึงกลับไปใช้ระยะเดิม)
+ */
 export const pageShell =
-  "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10";
+  "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 pt-8 pb-28 sm:px-6 sm:pt-10 md:pb-10";
 
 export const pageShellWide =
-  "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10";
+  "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-8 pb-28 sm:px-6 sm:pt-10 md:pb-10";
+
+/** หน้ารายละเอียดออเดอร์ — มี sticky action bar จนถึง `lg` */
+export const pageShellDetail =
+  "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-8 pb-36 sm:px-6 sm:pt-10 lg:pb-10";
 
 export const pageShellNarrow =
   "mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-5 py-10";
