@@ -26,7 +26,7 @@ import {
 } from "@/src/ui/styles";
 import { AppNav } from "@/src/ui/app-nav";
 
-import { createStaffAction, setUserStatusAction } from "./actions";
+import { createStaffAction, setUserStatusAction, unlinkLineAction } from "./actions";
 
 const createdFormat = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
@@ -38,6 +38,7 @@ const createdFormat = new Intl.DateTimeFormat("th-TH", {
 const NOTICES: Record<string, string> = {
   "ok=created": "เพิ่มบัญชี Staff แล้ว ให้เจ้าของอีเมลนั้นล็อกอินด้วย Google ได้เลย",
   "ok=updated": "อัปเดตสถานะบัญชีแล้ว",
+  "ok=unlinked": "ยกเลิกการเชื่อม LINE แล้ว บัญชีนั้นต้องสร้างรหัสและผูกใหม่",
   "error=invalid": "ข้อมูลไม่ถูกต้อง ตรวจอีเมลและชื่อที่แสดงอีกครั้ง",
   "error=duplicate": "อีเมลนี้มีบัญชีอยู่แล้ว",
   "error=self": "ระงับบัญชีของตัวเองไม่ได้",
@@ -178,30 +179,53 @@ function UserCard({ user, isSelf }: { user: AppUser; isSelf: boolean }) {
           >
             {user.status === "active" ? "ใช้งาน" : "ระงับ"}
           </span>
+          <span
+            className={user.lineUserId ? badgeSuccess : badgeNeutral}
+          >
+            {user.lineUserId ? "ผูก LINE แล้ว" : "ยังไม่ผูก LINE"}
+          </span>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <span className={meta}>
           เพิ่มเมื่อ {createdFormat.format(new Date(user.createdAt))}
+          {user.lineLinkedAt
+            ? ` · ผูก LINE ${createdFormat.format(new Date(user.lineLinkedAt))}`
+            : ""}
         </span>
 
-        <form action={setUserStatusAction}>
-          <input type="hidden" name="userId" value={user.id} />
-          <input type="hidden" name="status" value={nextStatus} />
-          <button
-            suppressHydrationWarning
-            type="submit"
-            disabled={isSelf && nextStatus === "suspended"}
-            className={
-              nextStatus === "suspended"
-                ? buttonDangerCompact
-                : buttonSecondaryCompact
-            }
-          >
-            {nextStatus === "suspended" ? "ระงับบัญชี" : "เปิดใช้งาน"}
-          </button>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          {user.lineUserId ? (
+            <form action={unlinkLineAction}>
+              <input type="hidden" name="userId" value={user.id} />
+              <button
+                suppressHydrationWarning
+                type="submit"
+                className={buttonDangerCompact}
+              >
+                ยกเลิกการเชื่อม LINE
+              </button>
+            </form>
+          ) : null}
+
+          <form action={setUserStatusAction}>
+            <input type="hidden" name="userId" value={user.id} />
+            <input type="hidden" name="status" value={nextStatus} />
+            <button
+              suppressHydrationWarning
+              type="submit"
+              disabled={isSelf && nextStatus === "suspended"}
+              className={
+                nextStatus === "suspended"
+                  ? buttonDangerCompact
+                  : buttonSecondaryCompact
+              }
+            >
+              {nextStatus === "suspended" ? "ระงับบัญชี" : "เปิดใช้งาน"}
+            </button>
+          </form>
+        </div>
       </div>
     </li>
   );

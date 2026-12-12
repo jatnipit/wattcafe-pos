@@ -9,6 +9,9 @@ export type AppUser = {
   role: AppRole;
   status: AppUserStatus;
   createdAt: string;
+  /** LINE ที่ผูกไว้ (ADR-0009) */
+  lineUserId: string | null;
+  lineLinkedAt: string | null;
 };
 
 export type NewStaffInput = {
@@ -37,9 +40,12 @@ type UserRow = {
   role: AppRole;
   status: AppUserStatus;
   created_at: string;
+  line_user_id: string | null;
+  line_linked_at: string | null;
 };
 
-const USER_COLUMNS = "id, email, display_name, role, status, created_at";
+const USER_COLUMNS =
+  "id, email, display_name, role, status, created_at, line_user_id, line_linked_at";
 
 function toAppUser(row: UserRow): AppUser {
   return {
@@ -49,6 +55,8 @@ function toAppUser(row: UserRow): AppUser {
     role: row.role,
     status: row.status,
     createdAt: row.created_at,
+    lineUserId: row.line_user_id,
+    lineLinkedAt: row.line_linked_at,
   };
 }
 

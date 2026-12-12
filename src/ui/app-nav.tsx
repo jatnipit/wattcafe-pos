@@ -7,7 +7,13 @@ import { buttonSecondary, meta, navGroup, navLink } from "./styles";
 
 type Role = "staff" | "super_admin";
 
-type NavHref = "/" | "/reports" | "/trash" | "/admin" | "/admin/menus";
+type NavHref =
+  | "/"
+  | "/reports"
+  | "/trash"
+  | "/admin"
+  | "/admin/menus"
+  | "/account/line";
 
 type DesktopItem = {
   href: NavHref;
@@ -19,6 +25,7 @@ const DESKTOP_ITEMS: DesktopItem[] = [
   { href: "/", label: "กระดาน" },
   { href: "/reports", label: "รายงาน" },
   { href: "/trash", label: "ถังขยะ" },
+  { href: "/account/line", label: "ผูก LINE" },
   { href: "/admin/menus", label: "จัดการเมนู", superAdminOnly: true },
   { href: "/admin", label: "จัดการบัญชี", superAdminOnly: true },
 ];
@@ -74,11 +81,16 @@ export function AppNav({
         </form>
       </nav>
 
-      <form action="/auth/logout" method="post" className="md:hidden">
-        <button suppressHydrationWarning type="submit" className={navLink}>
-          ออกจากระบบ
-        </button>
-      </form>
+      <div className="flex items-center gap-2 md:hidden">
+        <Link href="/account/line" className={navLink}>
+          ผูก LINE
+        </Link>
+        <form action="/auth/logout" method="post">
+          <button suppressHydrationWarning type="submit" className={navLink}>
+            ออกจากระบบ
+          </button>
+        </form>
+      </div>
 
       <nav
         aria-label="เมนูหลัก"

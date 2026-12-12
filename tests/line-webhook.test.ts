@@ -2,7 +2,6 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
-import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { listRecentMessages } from "@/src/messages/queries";
 
@@ -12,6 +11,7 @@ import {
   webhookPayload,
   webhookRequest,
 } from "./support/fixtures";
+import { createTestWebhook } from "./support/webhook";
 
 const CHANNEL_SECRET = "test-channel-secret";
 
@@ -23,7 +23,7 @@ const client = createClient(
 );
 
 function webhook() {
-  return createWebhookHandler({
+  return createTestWebhook({
     channelSecret: CHANNEL_SECRET,
     store: createSupabaseMessageStore(client),
     loadDictionary: () => loadMatchDictionary(client),
@@ -41,6 +41,48 @@ async function rowCounts() {
   `;
 
   return { events: row.events, messages: row.messages, customers: row.customers };
+}
+
+/** ตั้ง env ของ LINE ชั่วคราวแล้วคืนค่าเดิมให้ครบทุกตัวแม้เทสต์ล้ม */
+async function withLineEnv(
+  values: { token: string | null; pepper: string | null },
+  run: () => Promise<Response>,
+): Promise<Response> {
+  const previous = {
+    secret: process.env.LINE_CHANNEL_SECRET,
+    token: process.env.LINE_CHANNEL_ACCESS_TOKEN,
+    pepper: process.env.LINE_LINK_CODE_PEPPER,
+  };
+
+  process.env.LINE_CHANNEL_SECRET = CHANNEL_SECRET;
+
+  if (values.token === null) {
+    delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  } else {
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = values.token;
+  }
+
+  if (values.pepper === null) {
+    delete process.env.LINE_LINK_CODE_PEPPER;
+  } else {
+    process.env.LINE_LINK_CODE_PEPPER = values.pepper;
+  }
+
+  try {
+    return await run();
+  } finally {
+    for (const [name, value] of [
+      ["LINE_CHANNEL_SECRET", previous.secret],
+      ["LINE_CHANNEL_ACCESS_TOKEN", previous.token],
+      ["LINE_LINK_CODE_PEPPER", previous.pepper],
+    ] as const) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
 }
 
 beforeEach(async () => {
@@ -188,37 +230,51 @@ describe("route handler ที่ผูกกับ Next.js", () => {
     expect(typeof route.POST).toBe("function");
   });
 
-  it("รับข้อความได้โดยไม่ต้องมี channel access token", async () => {
+  it("รับข้อความได้เมื่อมี token สำหรับ reply และ pepper สำหรับผูกบัญชี", async () => {
     const route = await import("@/app/api/line/webhook/route");
-    const previousSecret = process.env.LINE_CHANNEL_SECRET;
-    const previousToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
-    process.env.LINE_CHANNEL_SECRET = CHANNEL_SECRET;
-    delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+    // route ใช้ findLinkedStaff จริง: ผู้ส่งต้องผูกกับบัญชี Staff ก่อน
+    const sender = "Uroute00000000000000000000001";
+    const { error: seedError } = await client.from("users").insert({
+      email: "route-staff@example.test",
+      display_name: "Staff ของ route",
+      role: "staff",
+      status: "active",
+      line_user_id: sender,
+      line_linked_at: new Date().toISOString(),
+    });
+    if (seedError) throw seedError;
 
-    try {
-      const response = await route.POST(
-        webhookRequest({
-          channelSecret: CHANNEL_SECRET,
-          payload: webhookPayload([textMessageEvent()]),
-        }),
-      );
+    const response = await withLineEnv(
+      { token: "test-channel-access-token", pepper: "test-link-code-pepper" },
+      () =>
+        route.POST(
+          webhookRequest({
+            channelSecret: CHANNEL_SECRET,
+            payload: webhookPayload([textMessageEvent({ userId: sender })]),
+          }),
+        ),
+    );
 
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ recorded: 1 });
-      expect(await rowCounts()).toEqual({ events: 1, messages: 1, customers: 0 });
-    } finally {
-      if (previousSecret === undefined) {
-        delete process.env.LINE_CHANNEL_SECRET;
-      } else {
-        process.env.LINE_CHANNEL_SECRET = previousSecret;
-      }
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ recorded: 1 });
+    expect(await rowCounts()).toEqual({ events: 1, messages: 1, customers: 0 });
+  });
 
-      if (previousToken === undefined) {
-        delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
-      } else {
-        process.env.LINE_CHANNEL_ACCESS_TOKEN = previousToken;
-      }
-    }
+  it("ตอบ 500 แบบไม่ล้มทั้ง process เมื่อ env ของ LINE ขาด", async () => {
+    const route = await import("@/app/api/line/webhook/route");
+
+    const response = await withLineEnv(
+      { token: null, pepper: "test-link-code-pepper" },
+      () =>
+        route.POST(
+          webhookRequest({
+            channelSecret: CHANNEL_SECRET,
+            payload: webhookPayload([textMessageEvent()]),
+          }),
+        ),
+    );
+
+    expect(response.status).toBe(500);
   });
 });

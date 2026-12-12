@@ -273,9 +273,14 @@ node --env-file-if-exists=.env.hosted scripts/grant-super-admin.mjs owner@exampl
 ```
 LINE_CHANNEL_SECRET        =
 LINE_CHANNEL_ACCESS_TOKEN  =
+LINE_LINK_CODE_PEPPER      =
 ```
 
-> ใน v1 ใช้เฉพาะ `LINE_CHANNEL_SECRET` (ตรวจลายเซ็น webhook) ส่วน `LINE_CHANNEL_ACCESS_TOKEN` ยังไม่ถูกเรียกใช้ เพราะระบบไม่ส่งข้อความออกและไม่ดึงโปรไฟล์ผู้ส่ง (ADR-0006) เก็บไว้ใน `.env.example` เพื่อฟีเจอร์อนาคต ไม่ต้องตั้งค่าก็ได้
+> ตั้งแต่ ticket 06 ระบบใช้ `LINE_CHANNEL_ACCESS_TOKEN` เฉพาะการตอบกลับด้วย reply token (ข้อความยืนยันการผูกบัญชี) และใช้ `LINE_LINK_CODE_PEPPER` เป็นกุญแจ HMAC ของรหัสผูก 6 หลัก ไม่มีการ push/multicast/broadcast (ADR-0009)
+>
+> - `LINE_LINK_CODE_PEPPER`: ตั้งเองเป็นข้อความสุ่มยาวอย่างน้อย 32 ตัวอักษร ห้ามใช้ซ้ำกับ secret อื่น และต้องใส่เป็น Worker secret ใน production (`npx wrangler secret put LINE_LINK_CODE_PEPPER`)
+> - ตรวจว่าใช้งานได้: ล็อกอินเว็บ → เปิดหน้า "ผูก LINE" → กดสร้างรหัส ต้องได้รหัส 6 หลักโดยไม่ขึ้น error จากนั้นส่ง `ผูก <รหัส>` ในแชต OA และต้องได้ข้อความยืนยัน
+> - ถ้าเปลี่ยน pepper รหัสผูกที่ออกไว้ก่อนหน้าจะใช้ไม่ได้ทั้งหมด (ผู้ใช้ขอรหัสใหม่ได้)
 
 **หน้าเว็บ:** https://manager.line.biz/
 
@@ -283,7 +288,7 @@ LINE_CHANNEL_ACCESS_TOKEN  =
 - [x] **ปิด Auto-reply messages**
 - [x] **ปิด Greeting messages**
 
-> ⚠ ห้ามข้ามสองข้อนี้ ถ้าเปิดไว้ LINE จะส่งข้อความหาลูกค้าเอง ซึ่งขัด ADR-0002 (ระบบต้องไม่ส่งข้อความออกเลย) ทั้งที่โค้ดเราไม่ได้ส่งอะไร
+> ⚠ ห้ามข้ามสองข้อนี้ ถ้าเปิดไว้ LINE จะตอบลูกค้าเองด้วยถ้อยคำที่ร้านไม่ได้เลือก ซึ่งอยู่นอกการควบคุมของระบบ (ระบบตอบเองเฉพาะคำสั่งผูกบัญชีด้วย reply token ตาม ADR-0009)
 
 - [x] เปิด **Chat** ไว้ เพื่อให้ร้านพิมพ์ตอบลูกค้าเองได้ตามปกติ
 
@@ -439,7 +444,8 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | `GOOGLE_CLIENT_SECRET`          | Google Cloud → Credentials           | `.env` (root) + `.env.hosted` | ใช่ |
 | `SUPER_ADMIN_EMAIL`             | อีเมลเจ้าของร้าน                     | `.env.hosted`                 | ไม่ |
 | `LINE_CHANNEL_SECRET`           | LINE Basic settings                  | `.env.hosted` + Worker secret | ใช่ |
-| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab               | `.env.hosted`                 | ใช่ |
+| `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab               | `.env.hosted` + Worker secret | ใช่ |
+| `LINE_LINK_CODE_PEPPER`         | ตั้งเองเป็นข้อความสุ่มยาว 32+ ตัวอักษร | `.env.hosted` + Worker secret | ใช่ |
 | `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard                 | `.env.hosted`                 | ไม่ |
 | `APP_BASE_URL`                  | หลัง deploy                          | `.env.hosted`                 | ไม่ |
 | `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens              | ops secret เท่านั้น           | ใช่ |
@@ -498,7 +504,7 @@ agent ถูกห้ามอ่านและเขียนไฟล์ `.en
 ## กับดักที่เจอบ่อย
 
 1. **`bash` ใน PATH เป็น WSL ที่ยังไม่ติดตั้ง** — ถ้าคำสั่ง bash พัง ให้ใช้ `C:\Program Files\Git\bin\bash.exe`
-2. **LINE auto-reply ยังเปิดอยู่** — ระบบจะดูเหมือน "ส่งข้อความออก" ทั้งที่โค้ดไม่ได้ส่ง เป็นข้อที่ขัด ADR-0002 มากที่สุด
+2. **LINE auto-reply ยังเปิดอยู่** — ระบบจะดูเหมือน "ส่งข้อความออก" ทั้งที่โค้ดส่งเฉพาะ reply ของคำสั่งผูกบัญชี เป็นข้อที่ทำให้ถ้อยคำหลุดการควบคุมมากที่สุด (ADR-0009)
 3. **DB password หาย** — Supabase แสดงครั้งเดียว ต้อง reset ถ้าลืม
 4. **redirect URI ไม่ตรงเป๊ะ** — ต่างกันแม้แต่ `localhost` กับ `127.0.0.1` ก็ล็อกอินไม่ได้
 5. **ลืมเพิ่ม test user ใน Google** — อีเมลที่ไม่อยู่ในลิสต์จะล็อกอินไม่ได้ แม้จะสร้างบัญชีใน Supabase แล้ว

@@ -2,7 +2,6 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
-import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { listRecentOrders } from "@/src/orders/queries";
 
@@ -13,6 +12,7 @@ import {
   webhookRequest,
   type TextMessageOverrides,
 } from "./support/fixtures";
+import { createTestWebhook } from "./support/webhook";
 
 const CHANNEL_SECRET = "test-channel-secret";
 const SENDER = "Ushop0000000000000000000000001";
@@ -28,7 +28,7 @@ const client = createClient(
 const store = createSupabaseMessageStore(client);
 
 function webhook(scheduled: string[] = []) {
-  return createWebhookHandler({
+  return createTestWebhook({
     channelSecret: CHANNEL_SECRET,
     store,
     loadDictionary: () => loadMatchDictionary(client),

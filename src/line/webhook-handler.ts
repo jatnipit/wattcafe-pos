@@ -1,4 +1,13 @@
+import type {
+  LinkedStaff,
+  RedeemLineLinkInput,
+} from "@/src/auth/line-links";
 import { parseWebhookPayload } from "@/src/line/events";
+import {
+  linkReplyText,
+  parseLinkCommand,
+  type LinkRedeemResult,
+} from "@/src/line/link";
 import type { MatchDictionary } from "@/src/matching/types";
 import type {
   IntakeDeps,
@@ -13,6 +22,27 @@ export type WebhookHandlerDeps = {
   store: MessageStore;
   /** เรียกครั้งเดียวต่อ webhook หลังตรวจลายเซ็นแล้ว */
   loadDictionary: () => Promise<MatchDictionary>;
+  /**
+   * หา Staff ที่ผูก LINE นี้ไว้และยัง active
+   *
+   * คืน null = ผู้ส่งยังไม่ผูก (หรือถูกระงับ) ข้อความปกติจะถูกเพิกเฉยทั้งสองทาง
+   */
+  findLinkedStaff: (lineUserId: string) => Promise<LinkedStaff | null>;
+  /** hash รหัสที่ผู้ส่งพิมพ์ด้วย pepper ตัวเดียวกับตอนออก */
+  hashLinkCode: (code: string) => Promise<string>;
+  /**
+   * แลกรหัสผูกบัญชี
+   *
+   * ฐานข้อมูลบังคับรหัสใช้ครั้งเดียว อายุ 10 นาที หนึ่ง LINE ต่อบัญชี
+   * จำกัดจำนวนครั้งที่ลอง และกัน webhook event ซ้ำ
+   */
+  redeemLinkCode: (
+    input: RedeemLineLinkInput,
+  ) => Promise<LinkRedeemResult>;
+  /**
+   * ตอบกลับด้วย reply token เท่านั้น ห้ามมี push แทนเมื่อ token ใช้ไม่ได้
+   */
+  reply: (input: { replyToken: string; text: string }) => Promise<void>;
   /**
    * ตั้งเวลาปิดหน้าต่าง intake หลังตอบ LINE แล้ว
    *
@@ -35,6 +65,10 @@ export type WebhookSummary = {
   recorded: number;
   duplicate: number;
   ignored: number;
+  /** คำสั่งผูกที่สำเร็จ */
+  linked: number;
+  /** คำสั่งผูกที่ถูกปฏิเสธ (รหัสผิด/หมดอายุ/ชนกัน/จำกัดครั้ง) */
+  linkFailed: number;
 };
 
 /**
@@ -44,6 +78,9 @@ export type WebhookSummary = {
  * - ลายเซ็นไม่ถูกต้อง -> 400 และไม่เขียนอะไรลงฐานข้อมูลเลย
  * - ผ่าน -> 200 ภายใน 2 วินาที
  * - ฐานข้อมูลล่ม -> 500 เพื่อให้ LINE ส่งซ้ำ (ถ้าเปิด webhook redelivery)
+ *
+ * ผู้ส่งที่ยังไม่ผูก LINE กับบัญชี Staff จะถูกเพิกเฉยทั้งสองทาง: ไม่บันทึก
+ * ข้อความ ไม่สร้างออเดอร์ และไม่ตอบ (ADR-0009)
  */
 export function createWebhookHandler(deps: WebhookHandlerDeps) {
   return async function POST(request: Request): Promise<Response> {
@@ -75,16 +112,89 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       recorded: 0,
       duplicate: 0,
       ignored: 0,
+      linked: 0,
+      linkFailed: 0,
     };
 
     try {
       // คำขอตรวจสอบ webhook ของ LINE ไม่มี event จึงไม่ต้องอ่านพจนานุกรม
       if (payload.events.length > 0) {
-        const dictionary = await deps.loadDictionary();
-        const intakeDeps: IntakeDeps = { store: deps.store, dictionary };
+        // คำสั่งผูกไม่ต้องใช้พจนานุกรม: โหลดเมื่อมีข้อความที่จะเข้าออเดอร์เท่านั้น
+        let dictionaryPromise: Promise<MatchDictionary> | undefined;
+        const loadDictionary = () =>
+          (dictionaryPromise ??= deps.loadDictionary());
+
         const orderIds = new Set<string>();
 
         for (const event of payload.events) {
+          const body =
+            event.type === "message" && event.message?.type === "text"
+              ? event.message.text
+              : undefined;
+          const senderLineUserId = event.source?.userId;
+          const sourceType = event.source?.type;
+
+          // เฉพาะแชต 1:1 กับ OA เท่านั้น: ข้อความจากกลุ่ม/ห้องถูกเพิกเฉย
+          if (
+            !body ||
+            !senderLineUserId ||
+            sourceType !== "user" ||
+            !event.webhookEventId
+          ) {
+            summary.ignored += 1;
+            continue;
+          }
+
+          const linkCode = parseLinkCommand(body);
+
+          if (linkCode) {
+            const result = await deps.redeemLinkCode({
+              lineUserId: senderLineUserId,
+              codeHash: await deps.hashLinkCode(linkCode),
+              webhookEventId: event.webhookEventId,
+            });
+
+            // LINE ส่ง event เดิมมาอีก: ไม่ผูกซ้ำ ไม่ตอบ และไม่กินโควตาลอง
+            if (result.outcome === "duplicate") {
+              summary.duplicate += 1;
+              continue;
+            }
+
+            if (result.outcome === "ok") {
+              summary.linked += 1;
+            } else {
+              summary.linkFailed += 1;
+            }
+
+            // คำสั่งผูกต้องไม่กลายเป็นออเดอร์ ไม่ว่าจะสำเร็จหรือไม่
+            if (event.replyToken) {
+              try {
+                await deps.reply({
+                  replyToken: event.replyToken,
+                  text: linkReplyText(result),
+                });
+              } catch (error) {
+                // reply token ใช้ได้ครั้งเดียวและอายุสั้น: ห้ามเปลี่ยนไป push แทน
+                if (process.env.NODE_ENV !== "test") {
+                  console.error("line link reply failed", error);
+                }
+              }
+            }
+
+            continue;
+          }
+
+          const staff = await deps.findLinkedStaff(senderLineUserId);
+          if (!staff) {
+            // ผู้ส่งไม่ผูก: ไม่บันทึก ไม่สร้างออเดอร์ และไม่ตอบ
+            summary.ignored += 1;
+            continue;
+          }
+
+          const intakeDeps: IntakeDeps = {
+            store: deps.store,
+            dictionary: await loadDictionary(),
+          };
           const result = await intakeEvent(event, intakeDeps);
           const outcome: IntakeOutcome = result.outcome;
           summary[outcome] += 1;

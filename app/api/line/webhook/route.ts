@@ -1,9 +1,15 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  findLinkedStaff,
+  redeemLineLinkCode,
+} from "@/src/auth/line-links";
 import { createServiceClient } from "@/src/db/supabase";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import { requireEnv } from "@/src/env";
+import { createLineReplyClient } from "@/src/line/client";
+import { hashLinkCode } from "@/src/line/link";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { runDailyPurge } from "@/src/orders/purge";
@@ -53,16 +59,24 @@ async function finalizeIntakeLater(
  * สร้าง dependency ตอนรับคำขอ ไม่ใช่ตอน import เพื่อให้ build ไม่ต้องมี env
  * และเพื่อให้คำขอแรกหลัง deploy ยังอ่านค่าใหม่ได้
  *
- * ใช้เฉพาะ `LINE_CHANNEL_SECRET` (ตรวจลายเซ็น) — ไม่มี LINE call ขาออก
- * จึงไม่ต้องใช้ `LINE_CHANNEL_ACCESS_TOKEN` (ADR-0006)
+ * ขาออกมีเฉพาะ reply token ของคำสั่งผูก LINE (ADR-0009) ไม่มี push
  */
 export async function POST(request: Request): Promise<Response> {
   try {
     const client = createServiceClient();
+    const replyClient = createLineReplyClient({
+      accessToken: requireEnv("LINE_CHANNEL_ACCESS_TOKEN"),
+    });
+    const pepper = requireEnv("LINE_LINK_CODE_PEPPER");
+
     const handler = createWebhookHandler({
       channelSecret: requireEnv("LINE_CHANNEL_SECRET"),
       store: createSupabaseMessageStore(client),
       loadDictionary: () => loadMatchDictionary(client),
+      findLinkedStaff: (lineUserId) => findLinkedStaff(client, lineUserId),
+      hashLinkCode: (code) => hashLinkCode(pepper, code),
+      redeemLinkCode: (input) => redeemLineLinkCode(client, input),
+      reply: (input) => replyClient.reply(input),
       runPurge: () => runDailyPurge(client),
       scheduleIntakeFinalize: (orderIds) => {
         try {

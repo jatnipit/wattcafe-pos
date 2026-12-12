@@ -3,7 +3,6 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
-import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import {
   listRecentOrders,
@@ -30,6 +29,7 @@ import {
   webhookPayload,
   webhookRequest,
 } from "./support/fixtures";
+import { createTestWebhook } from "./support/webhook";
 
 type MockCookieStore = {
   getAll(): { name: string; value: string }[];
@@ -71,7 +71,7 @@ type ItemRow = {
 };
 
 function webhook() {
-  return createWebhookHandler({
+  return createTestWebhook({
     channelSecret: CHANNEL_SECRET,
     store: createSupabaseMessageStore(client),
     loadDictionary: () => loadMatchDictionary(client),

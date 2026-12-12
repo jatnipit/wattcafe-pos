@@ -28,6 +28,8 @@ export async function resetData(sql: TestSql): Promise<void> {
       public.messages,
       public.webhook_events,
       public.customers,
+      public.line_link_attempts,
+      public.line_link_codes,
       public.users
     restart identity cascade
   `;

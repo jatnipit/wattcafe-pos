@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireSuperAdmin } from "@/src/auth/guards";
+import { unlinkLineAccount } from "@/src/auth/line-links";
 import {
   createStaffAccount,
   DuplicateAccountError,
@@ -59,4 +60,24 @@ export async function setUserStatusAction(formData: FormData): Promise<void> {
 
   revalidatePath("/admin");
   redirect("/admin?ok=updated");
+}
+
+/** Super Admin ยกเลิกการเชื่อม LINE ของบัญชีหนึ่ง (ADR-0009) */
+export async function unlinkLineAction(formData: FormData): Promise<void> {
+  await requireSuperAdmin();
+
+  const userId = String(formData.get("userId") ?? "");
+
+  if (!UUID_PATTERN.test(userId)) {
+    redirect("/admin?error=invalid");
+  }
+
+  const found = await unlinkLineAccount(createServiceClient(), userId);
+
+  if (!found) {
+    redirect("/admin?error=missing");
+  }
+
+  revalidatePath("/admin");
+  redirect("/admin?ok=unlinked");
 }

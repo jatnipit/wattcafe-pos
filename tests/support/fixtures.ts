@@ -13,6 +13,7 @@ export type TextMessageOverrides = {
   userId?: string;
   text?: string;
   timestamp?: number;
+  replyToken?: string;
 };
 
 export function textMessageEvent(overrides: TextMessageOverrides = {}) {
@@ -20,6 +21,9 @@ export function textMessageEvent(overrides: TextMessageOverrides = {}) {
     type: "message",
     webhookEventId: overrides.webhookEventId ?? "01HTESTEVENT000000000000001",
     timestamp: overrides.timestamp ?? 1_790_000_000_000,
+    ...(overrides.replyToken
+      ? { replyToken: overrides.replyToken }
+      : {}),
     source: { type: "user", userId: overrides.userId ?? "Utest0000000000000000000000001" },
     message: {
       type: "text",

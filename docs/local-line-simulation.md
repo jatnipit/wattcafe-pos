@@ -24,6 +24,9 @@ LINE Messaging API มี webhook URL ได้ชุดเดียวต่อ
    - `NEXT_PUBLIC_SUPABASE_URL` ชี้ `http://127.0.0.1:54321`
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `LINE_CHANNEL_SECRET` ตัวเดียวกับที่ dev server ใช้
+   - `LINE_CHANNEL_ACCESS_TOKEN` (ใช้ตอบกลับด้วย reply token) และ `LINE_LINK_CODE_PEPPER` (ใช้ hash รหัสผูก) — ใส่ค่าอะไรก็ได้ตอนเทสต์บนเครื่อง
+
+> **ตั้งแต่ ticket 06** ระบบรับเฉพาะข้อความจาก LINE ที่ผูกกับบัญชี Staff แล้ว (ADR-0009) และ `line-sim` เวอร์ชันนี้ยังสร้าง LINE userId สุ่มที่ยังไม่ผูก ข้อความจึงถูกเพิกเฉย (`recorded=0`) จนกว่า ticket 08 จะเพิ่มโหมดผูกบัญชี/stub ขาออกให้ตัวจำลอง
 
 > `npm test` จะ `db reset` และล้างข้อมูล/ผู้ใช้ local แต่ตอนท้ายจะ seed บัญชีจาก `SUPER_ADMIN_EMAIL` / `DEV_STAFF_EMAILS` กลับให้อัตโนมัติ (ถ้าตั้งค่าไว้) ถ้าใช้ `test:watch` หรือต้องการกู้คืนด้วยมือ ให้รัน `npm run db:seed:dev-users`
 
@@ -148,7 +151,7 @@ npm run dev:line-sim -- --cleanup-only
 5. ส่งข้อความจากแอป LINE
 6. ดูผลที่ `http://localhost:3000`
 7. **เปลี่ยน Webhook URL กลับเป็น production ทันทีหลังเทส**
-8. ตรวจว่า auto-reply และ greeting ยังปิดอยู่ (ADR-0002)
+8. ตรวจว่า auto-reply และ greeting ยังปิดอยู่ (ระบบตอบเองเฉพาะคำสั่งผูกบัญชีตาม ADR-0009)
 
 ข้อควรระวัง:
 

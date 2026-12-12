@@ -58,8 +58,11 @@ async function seedUser(
     role?: "staff" | "super_admin";
     status?: "active" | "suspended";
     supabaseUserId?: string | null;
+    lineUserId?: string | null;
   } = {},
 ): Promise<SeededUser> {
+  const lineUserId = overrides.lineUserId ?? null;
+
   const { data, error } = await createAdminClient()
     .from("users")
     .insert({
@@ -68,6 +71,8 @@ async function seedUser(
       role: overrides.role ?? "staff",
       status: overrides.status ?? "active",
       supabase_user_id: overrides.supabaseUserId ?? null,
+      line_user_id: lineUserId,
+      line_linked_at: lineUserId ? new Date().toISOString() : null,
     })
     .select("id, email, display_name, role, status")
     .single();
@@ -443,6 +448,42 @@ describe("PATCH /api/admin/users/[id]", () => {
     });
 
     expect(response.status).toBe(403);
+  });
+
+  it("Super Admin ยกเลิกการเชื่อม LINE ของบัญชีได้", async () => {
+    const { signed } = await signedInUser("super_admin");
+    const target = await seedUser({ lineUserId: "Ulinked0000000000000000000001" });
+
+    const response = await patchUser(signed.jar, target.id, {
+      action: "unlink_line",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      user: { id: target.id, lineUserId: null, lineLinkedAt: null },
+    });
+
+    const [row] = await sql<
+      { line_user_id: string | null; line_linked_at: Date | null }[]
+    >`select line_user_id, line_linked_at from public.users where id = ${target.id}`;
+    expect(row.line_user_id).toBeNull();
+    expect(row.line_linked_at).toBeNull();
+  });
+
+  it("ตอบ 403 ให้ Staff ที่พยายามยกเลิกการเชื่อม LINE", async () => {
+    const { signed } = await signedInUser("staff");
+    const target = await seedUser({ lineUserId: "Ulinked0000000000000000000002" });
+
+    const response = await patchUser(signed.jar, target.id, {
+      action: "unlink_line",
+    });
+
+    expect(response.status).toBe(403);
+
+    const [row] = await sql<{ line_user_id: string | null }[]>`
+      select line_user_id from public.users where id = ${target.id}
+    `;
+    expect(row.line_user_id).toBe("Ulinked0000000000000000000002");
   });
 });
 

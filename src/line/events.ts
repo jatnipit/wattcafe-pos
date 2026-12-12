@@ -13,6 +13,13 @@ export type LineWebhookEvent = {
     type?: string;
     userId?: string;
   };
+  /**
+   * ใช้ตอบกลับได้ครั้งเดียวและมีอายุสั้น
+   *
+   * มีเฉพาะ event ที่ LINE เปิดช่องให้ตอบ ระบบไม่เก็บค่านี้และไม่ push แทน
+   * เมื่อใช้ไม่ได้ (ADR-0009)
+   */
+  replyToken?: string;
   message?: {
     type?: string;
     id?: string;

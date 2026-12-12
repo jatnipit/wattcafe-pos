@@ -14,6 +14,9 @@ export type Viewer = {
   displayName: string;
   role: AppRole;
   status: AppUserStatus;
+  /** LINE ที่ผูกกับบัญชีนี้ (null = ยังไม่ผูก) ADR-0009 */
+  lineUserId: string | null;
+  lineLinkedAt: string | null;
 };
 
 /**
@@ -32,6 +35,8 @@ type UserRow = {
   display_name: string;
   role: AppRole;
   status: AppUserStatus;
+  line_user_id: string | null;
+  line_linked_at: string | null;
 };
 
 /**
@@ -79,6 +84,8 @@ export async function loadViewer(
       displayName: row.display_name,
       role: row.role,
       status: row.status,
+      lineUserId: row.line_user_id,
+      lineLinkedAt: row.line_linked_at,
     },
   };
 }

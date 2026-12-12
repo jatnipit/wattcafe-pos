@@ -113,7 +113,7 @@ async function Board({
         <div className="flex flex-col gap-2">
           <h1 className={h1}>กระดานออเดอร์</h1>
           <p className={lede}>
-            ข้อความที่ร้านส่งต่อเข้ามาใน LINE OA · ระบบไม่ส่งข้อความตอบกลับ
+            ข้อความที่ร้านส่งต่อเข้ามาใน LINE OA · บอทตอบเฉพาะคำสั่งผูกบัญชี
           </p>
         </div>
 
