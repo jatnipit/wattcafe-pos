@@ -7,7 +7,7 @@ import {
 } from "@/src/auth/line-links";
 import { createServiceClient } from "@/src/db/supabase";
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
-import { requireEnv } from "@/src/env";
+import { optionalEnv, requireEnv } from "@/src/env";
 import { createLineReplyClient } from "@/src/line/client";
 import { hashLinkCode } from "@/src/line/link";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
@@ -68,6 +68,8 @@ export async function POST(request: Request): Promise<Response> {
     const client = createServiceClient();
     const replyClient = createLineReplyClient({
       accessToken: requireEnv("LINE_CHANNEL_ACCESS_TOKEN"),
+      // ตั้งได้เฉพาะเครื่องเพื่อชี้ไป stub; production ไม่ตั้งค่านี้
+      baseUrl: optionalEnv("LINE_API_BASE_URL"),
     });
     const pepper = requireEnv("LINE_LINK_CODE_PEPPER");
 

@@ -25,6 +25,10 @@ export type LineWebhookEvent = {
     id?: string;
     text?: string;
   };
+  /** มีเฉพาะ event ที่ผู้ใช้กดปุ่ม (Flex/Rich Menu) */
+  postback?: {
+    data?: string;
+  };
 };
 
 export type LineWebhookPayload = {

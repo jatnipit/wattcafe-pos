@@ -7,6 +7,7 @@ import { listRecentMessages } from "@/src/messages/queries";
 
 import { createTestSql, resetData } from "./support/db";
 import {
+  postbackEvent,
   textMessageEvent,
   webhookPayload,
   webhookRequest,
@@ -223,6 +224,58 @@ describe("POST /api/line/webhook", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ignored: 1 });
+    expect(await rowCounts()).toEqual({ events: 0, messages: 0, customers: 0 });
+  });
+
+  it("รับ postback จากผู้ผูกและไม่สร้างออเดอร์หรือข้อความ", async () => {
+    const response = await webhook()(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([
+          postbackEvent({ data: "action=deliver&orderId=o1&version=1" }),
+        ]),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      postback: 1,
+      recorded: 0,
+      ignored: 0,
+    });
+    expect(await rowCounts()).toEqual({ events: 0, messages: 0, customers: 0 });
+  });
+
+  it("เพิกเฉย postback ที่มาจากกลุ่มหรือห้อง", async () => {
+    const response = await webhook()(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([postbackEvent({ sourceType: "group" })]),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ postback: 0, ignored: 1 });
+    expect(await rowCounts()).toEqual({ events: 0, messages: 0, customers: 0 });
+  });
+
+  it("เพิกเฉย postback จากผู้ส่งที่ยังไม่ผูก", async () => {
+    const unlinked = createTestWebhook({
+      channelSecret: CHANNEL_SECRET,
+      store: createSupabaseMessageStore(client),
+      loadDictionary: () => loadMatchDictionary(client),
+      findLinkedStaff: async () => null,
+    });
+
+    const response = await unlinked(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([postbackEvent()]),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ postback: 0, ignored: 1 });
     expect(await rowCounts()).toEqual({ events: 0, messages: 0, customers: 0 });
   });
 });

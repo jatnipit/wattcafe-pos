@@ -288,11 +288,23 @@ LINE_LINK_CODE_PEPPER      =
 - [x] **ปิด Auto-reply messages**
 - [x] **ปิด Greeting messages**
 
-> ⚠ ห้ามข้ามสองข้อนี้ ถ้าเปิดไว้ LINE จะตอบลูกค้าเองด้วยถ้อยคำที่ร้านไม่ได้เลือก ซึ่งอยู่นอกการควบคุมของระบบ (ระบบตอบเองเฉพาะคำสั่งผูกบัญชีด้วย reply token ตาม ADR-0009)
+> ⚠ ห้ามข้ามสองข้อนี้ ถ้าเปิดไว้ LINE จะตอบลูกค้าเองด้วยถ้อยคำที่ร้านไม่ได้เลือก ซึ่งอยู่นอกการควบคุมของระบบ (ระบบตอบเองเฉพาะคำสั่งผูกบัญชีและคำสั่งรายการออเดอร์ด้วย reply token ตาม ADR-0009)
 
 - [x] เปิด **Chat** ไว้ เพื่อให้ร้านพิมพ์ตอบลูกค้าเองได้ตามปกติ
 
 > ยังไม่ต้องตั้ง Webhook URL ตอนนี้ — รอจน deploy เสร็จ (ข้อ 8)
+
+### 7.1 ทดสอบบนเครื่องด้วย LINE API stub (ไม่บังคับ)
+
+ใช้เมื่อต้องตรวจ payload ที่บอทจะส่งออกโดยไม่ยิง LINE จริง:
+
+1. เปิด terminal แยก: `npm run dev:line-stub` (ค่าเริ่มต้น `http://127.0.0.1:3100`)
+2. ใน `.env.local` ตั้ง `LINE_API_BASE_URL=http://127.0.0.1:3100` แล้ว restart `npm run dev`
+3. เปิดอีก terminal: `npm run dev:line-sim -- --link <อีเมลบัญชี dev> --text "รายการออเดอร์" --assert-no-push`
+
+ตรวจว่าใช้งานได้: sim ต้องพิมพ์ `reply=... push=0 multicast=0 broadcast=0` และ `✔ ไม่มีการเรียก push/multicast/broadcast` (ถ้า stub ไม่เห็นคำขอเลย sim จะฟ้อง `✖` แทนการผ่านแบบหลอก ๆ)
+
+> เมื่อเลิกใช้ ให้ลบ `LINE_API_BASE_URL` ออกจาก `.env.local` หรือเว้นว่าง แล้ว restart dev server — **ห้ามตั้งค่านี้ใน `.env.hosted`** เพราะ production ต้องยิง `https://api.line.me` จริง (โค้ดยอมรับเฉพาะ host localhost/127.0.0.1/[::1])
 
 ---
 
@@ -446,6 +458,7 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 | `LINE_CHANNEL_SECRET`           | LINE Basic settings                  | `.env.hosted` + Worker secret | ใช่ |
 | `LINE_CHANNEL_ACCESS_TOKEN`     | LINE Messaging API tab               | `.env.hosted` + Worker secret | ใช่ |
 | `LINE_LINK_CODE_PEPPER`         | ตั้งเองเป็นข้อความสุ่มยาว 32+ ตัวอักษร | `.env.hosted` + Worker secret | ใช่ |
+| `LINE_API_BASE_URL`             | ตั้งเองเมื่อใช้ stub บนเครื่อง        | `.env.local` เท่านั้น         | ไม่ |
 | `CLOUDFLARE_ACCOUNT_ID`         | Cloudflare dashboard                 | `.env.hosted`                 | ไม่ |
 | `APP_BASE_URL`                  | หลัง deploy                          | `.env.hosted`                 | ไม่ |
 | `SUPABASE_ACCESS_TOKEN`         | Account → Access tokens              | ops secret เท่านั้น           | ใช่ |

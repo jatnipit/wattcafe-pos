@@ -12,13 +12,17 @@
  *
  * ใช้:
  *   npm run dev:line-sim
- *   npm run dev:line-sim -- --seed "ชา:2500,ชาไทย:3000,ชาเขียว:3100,โกโก้:3500,โกโก้ปั่น:4200"
- *   npm run dev:line-sim -- --text "โกโก้ปั่น 2 แก้ว"
- *   npm run dev:line-sim -- --group
+ *   npm run dev:line-sim -- --link staff@example.com
+ *   npm run dev:line-sim -- --as staff@example.com --text "โกโก้ปั่น 2 แก้ว"
+ *   npm run dev:line-sim -- --postback "action=deliver&orderId=...&version=1"
+ *   npm run dev:line-sim -- --burst
  *   npm run dev:line-sim -- --cleanup
+ *
+ * ตั้งแต่ ticket 06 ระบบรับเฉพาะข้อความจาก LINE ที่ผูกกับบัญชี Staff แล้ว
+ * จึงต้องระบุ --link (ผูกให้อัตโนมัติผ่านคำสั่ง ผูก) หรือ --as (ใช้บัญชีที่ผูกอยู่)
  */
 
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -26,6 +30,16 @@ const DEFAULT_TARGET_URL = "http://localhost:3000";
 const TEST_PREFIX = "ทดสอบ";
 const SENDER_PREFIX = "Udev-";
 const EVENT_PREFIX = "dev-";
+/** ระยะห่างของข้อความในโหมด --burst (ยังอยู่ในหน้าต่างรวม 10 วินาที) */
+const BURST_DEFAULT_COUNT = 3;
+const BURST_GAP_MS = 1500;
+/** (n - 1) * 1.5s ต้องไม่เกินหน้าต่าง 10 วินาที จึงรับได้สูงสุด 7 ข้อความ */
+const BURST_MAX_COUNT = Math.floor(10_000 / BURST_GAP_MS) + 1;
+/** ต้องตรงกับ HASH_DOMAIN ใน src/line/link.ts */
+const LINK_HASH_DOMAIN = "watt-cafe-line-link:v1:";
+/** ต้องตรงกับ RECEIVED_ORDERS_COMMAND ใน src/line/received-orders.ts */
+const RECEIVED_ORDERS_COMMAND = "รายการออเดอร์";
+const LINK_COMMAND_PATTERN = /^ผูก\s+(\d{6})$/u;
 
 /** เมนูค่าเริ่มต้นที่ชื่อคาบเกี่ยวกัน ใช้ prefix ทดสอบเพื่อลบได้ปลอดภัย */
 const DEFAULT_MENUS = [
@@ -111,6 +125,13 @@ function parseArgs(argv) {
     seed: null,
     texts: [],
     group: false,
+    burst: 0,
+    postbacks: [],
+    as: null,
+    link: null,
+    stubUrl: null,
+    assertNoPush: false,
+    showPayload: false,
     cleanup: false,
     cleanupOnly: false,
     allowRemote: false,
@@ -136,6 +157,49 @@ function parseArgs(argv) {
         index += 1;
         if (!options.texts.at(-1)) fail("--text ต้องมีข้อความ");
         break;
+      case "--as":
+        options.as = argv[index + 1] ?? "";
+        index += 1;
+        if (!options.as) fail("--as ต้องมีอีเมลบัญชี Staff");
+        break;
+      case "--link":
+        options.link = argv[index + 1] ?? "";
+        index += 1;
+        if (!options.link) fail("--link ต้องมีอีเมลบัญชี Staff");
+        break;
+      case "--postback":
+        options.postbacks.push(argv[index + 1] ?? "");
+        index += 1;
+        if (!options.postbacks.at(-1)) fail("--postback ต้องมี data");
+        break;
+      case "--burst": {
+        const next = argv[index + 1];
+        if (next && /^\d+$/.test(next)) {
+          options.burst = Number(next);
+          index += 1;
+        } else {
+          options.burst = BURST_DEFAULT_COUNT;
+        }
+        if (options.burst < 1) fail("--burst ต้องมีอย่างน้อย 1 ข้อความ");
+        if (options.burst > BURST_MAX_COUNT) {
+          fail(
+            `--burst รับได้สูงสุด ${BURST_MAX_COUNT} ข้อความ ` +
+              `(ห่างกัน ${BURST_GAP_MS / 1000} วินาที ต้องอยู่ในหน้าต่าง 10 วินาที)`,
+          );
+        }
+        break;
+      }
+      case "--stub-url":
+        options.stubUrl = argv[index + 1] ?? "";
+        index += 1;
+        if (!options.stubUrl) fail("--stub-url ต้องมี URL");
+        break;
+      case "--assert-no-push":
+        options.assertNoPush = true;
+        break;
+      case "--show-payload":
+        options.showPayload = true;
+        break;
       case "--group":
         options.group = true;
         break;
@@ -155,6 +219,10 @@ function parseArgs(argv) {
       default:
         fail(`ไม่รู้จักตัวเลือก: ${arg}\nดูวิธีใช้ด้วย --help`);
     }
+  }
+
+  if (options.as && options.link) {
+    fail("ใช้ --as หรือ --link อย่างใดอย่างหนึ่ง");
   }
 
   return options;
@@ -195,13 +263,25 @@ function optionNames(snapshot) {
   });
 }
 
-function textEvent({ eventId, userId, text, timestamp }) {
+function textEvent({ eventId, userId, text, timestamp, replyToken }) {
   return {
     type: "message",
     webhookEventId: eventId,
     timestamp,
+    ...(replyToken ? { replyToken } : {}),
     source: { type: "user", userId },
     message: { type: "text", id: `msg-${eventId}`, text },
+  };
+}
+
+function postbackEvent({ eventId, userId, data, timestamp, replyToken }) {
+  return {
+    type: "postback",
+    webhookEventId: eventId,
+    timestamp,
+    ...(replyToken ? { replyToken } : {}),
+    source: { type: "user", userId },
+    postback: { data },
   };
 }
 
@@ -211,21 +291,32 @@ function printHelp() {
 
   npm run dev:line-sim [ตัวเลือก]
 
+ต้องระบุผู้ส่งอย่างน้อยหนึ่งอย่าง:
+  --link <email>          ผูกบัญชี Staff ให้ตัวจำลองผ่านคำสั่ง ผูก จริง (ถ้าผูกแล้วใช้ต่อ)
+  --as <email>            ใช้ LINE userId ที่บัญชีนั้นผูกไว้แล้ว
+
 ตัวเลือก:
   --seed "ชื่อ:ราคา,..."  เมนูที่ต้องการให้มีก่อนส่ง (ราคาเป็นสตางค์)
                           ค่าเริ่มต้น: ${DEFAULT_MENUS.map((menu) => menu.name).join(", ")}
   --text "ข้อความ"        ส่งข้อความนี้แทนชุดเริ่มต้น (ใส่ซ้ำได้)
   --group                 เพิ่มเคสส่งสองข้อความห่างกัน 2 วินาที ต้องได้ใบเดียว
+  --burst [จำนวน]         ส่งข้อความแยก request ห่างกัน ${BURST_GAP_MS / 1000} วินาที
+                          ในหน้าต่าง 10 วินาที (ค่าเริ่มต้น ${BURST_DEFAULT_COUNT}, สูงสุด ${BURST_MAX_COUNT})
+  --postback "<data>"     ส่ง postback พร้อม data (ใส่ซ้ำได้)
   --url <url>             ปลายทางของ dev server (ค่าเริ่มต้น ${DEFAULT_TARGET_URL})
-  --cleanup               ลบเมนู/ออเดอร์ทดสอบหลังจบ
+  --stub-url <url>        ตรวจข้อความขาออกที่ LINE API stub (ค่าเริ่มต้นอ่าน LINE_API_BASE_URL)
+  --assert-no-push        บังคับว่าต้องตรวจกับ stub และห้ามมี push/multicast/broadcast
+  --show-payload          พิมพ์ body ที่บอทส่งออกให้ดูเต็ม ๆ
+  --cleanup               ลบข้อมูลทดสอบและปลดลิงก์ Udev- หลังจบ
   --cleanup-only          ลบข้อมูลทดสอบแล้วจบ ไม่ส่งข้อความ
   --allow-remote          อนุญาต Supabase/dev server ที่ไม่ใช่ local (ระวัง!)
   -h, --help              แสดงข้อความนี้
 
 ตัวอย่าง:
-  npm run dev:line-sim
-  npm run dev:line-sim -- --seed "ชา:2500,ชาไทย:3000,ชาเขียว:3100,โกโก้:3500,โกโก้ปั่น:4200"
-  npm run dev:line-sim -- --text "โกโก้ปั่น 2 แก้ว" --text "ชาไทย 1 แก้ว"
+  npm run dev:line-sim -- --link staff@example.com
+  npm run dev:line-sim -- --as staff@example.com --text "โกโก้ปั่น 2 แก้ว"
+  npm run dev:line-sim -- --link staff@example.com --burst --assert-no-push
+  npm run dev:line-sim -- --as staff@example.com --postback "action=deliver&orderId=...&version=1"
   npm run dev:line-sim -- --cleanup-only
 `);
 }
@@ -346,22 +437,32 @@ async function loadResults(service, userIds) {
 
   const orders = orderRows ?? [];
   const itemsByOrder = new Map();
+  const itemsByMessage = new Map();
   const messagesByOrder = new Map();
+  const messagesByKey = new Map();
 
   if (orders.length === 0) {
-    return { orders, itemsByOrder, messagesByOrder };
+    return {
+      orders,
+      itemsByOrder,
+      itemsByMessage,
+      messagesByOrder,
+      messagesByKey,
+    };
   }
 
   const orderIds = orders.map((order) => order.id);
   const [itemsResult, messagesResult] = await Promise.all([
     service
       .from("order_items")
-      .select("order_id, name, quantity, unit_price, line_total, options_snapshot")
+      .select(
+        "order_id, message_id, name, quantity, unit_price, line_total, options_snapshot",
+      )
       .in("order_id", orderIds)
       .order("created_at", { ascending: true }),
     service
       .from("messages")
-      .select("order_id, body, sent_at")
+      .select("id, order_id, body, sent_at")
       .in("order_id", orderIds)
       .order("sent_at", { ascending: true }),
   ]);
@@ -374,18 +475,40 @@ async function loadResults(service, userIds) {
   }
 
   for (const item of itemsResult.data ?? []) {
-    const list = itemsByOrder.get(item.order_id) ?? [];
-    list.push(item);
-    itemsByOrder.set(item.order_id, list);
+    const byOrder = itemsByOrder.get(item.order_id) ?? [];
+    byOrder.push(item);
+    itemsByOrder.set(item.order_id, byOrder);
+
+    if (item.message_id) {
+      const byMessage = itemsByMessage.get(item.message_id) ?? [];
+      byMessage.push(item);
+      itemsByMessage.set(item.message_id, byMessage);
+    }
   }
 
   for (const message of messagesResult.data ?? []) {
-    const list = messagesByOrder.get(message.order_id) ?? [];
-    list.push(message);
-    messagesByOrder.set(message.order_id, list);
+    const byOrder = messagesByOrder.get(message.order_id) ?? [];
+    byOrder.push(message);
+    messagesByOrder.set(message.order_id, byOrder);
+
+    messagesByKey.set(
+      messageKey(message.body, Date.parse(message.sent_at)),
+      message,
+    );
   }
 
-  return { orders, itemsByOrder, messagesByOrder };
+  return {
+    orders,
+    itemsByOrder,
+    itemsByMessage,
+    messagesByOrder,
+    messagesByKey,
+  };
+}
+
+/** คีย์เดียวกับที่ sim ใช้ตรวจว่าข้อความที่ส่งไปกลายเป็นแถวไหน */
+function messageKey(body, timestamp) {
+  return `${body}|${new Date(timestamp).toISOString()}`;
 }
 
 function printResults({ orders, itemsByOrder, messagesByOrder }) {
@@ -425,28 +548,34 @@ function printResults({ orders, itemsByOrder, messagesByOrder }) {
   }
 }
 
-function verifyResults(
-  { orders, itemsByOrder, messagesByOrder },
-  scenario,
-  groupEntries,
-  groupSender,
-) {
-  let problems = 0;
-  const orderBySender = new Map(
-    orders.map((order) => [order.sender_line_user_id, order]),
+function entryMessage(results, entry) {
+  return results.messagesByKey.get(
+    messageKey(entry.event.message.text, entry.event.timestamp),
   );
+}
 
-  for (const entry of scenario) {
+/**
+ * ตรวจว่ารายการที่ matcher จับได้ตรงกับ expected ของแต่ละข้อความ
+ *
+ * ใช้ message_id แยกรายการของแต่ละข้อความ แม้ข้อความหลายอันจะถูก
+ * รวมอยู่ในออเดอร์เดียวกันก็ตาม
+ */
+function verifyMatches(results, entries, label) {
+  let problems = 0;
+
+  for (const entry of entries) {
     if (!entry.expected) continue;
 
-    const order = orderBySender.get(entry.userId);
-    if (!order) {
-      console.log(`✖ ไม่พบออเดอร์ของ "${entry.event.message.text}"`);
+    const message = entryMessage(results, entry);
+    if (!message) {
+      console.log(
+        `✖ ${label} ไม่พบข้อความ "${entry.event.message.text}" ในฐานข้อมูล`,
+      );
       problems += 1;
       continue;
     }
 
-    const items = itemsByOrder.get(order.id) ?? [];
+    const items = results.itemsByMessage.get(message.id) ?? [];
     const item = items[0];
     const matched =
       items.length === 1 &&
@@ -455,57 +584,66 @@ function verifyResults(
 
     if (!matched) {
       console.log(
-        `✖ "${entry.event.message.text}" ควรได้ ${entry.expected.name} ` +
+        `✖ ${label} "${entry.event.message.text}" ควรได้ ${entry.expected.name} ` +
           `@ ${formatBaht(entry.expected.price)} แต่ได้ ` +
           (items.length === 0
             ? "ไม่มีรายการ"
             : items
-                .map(
-                  (row) =>
-                    `${row.name} @ ${formatBaht(row.unit_price)}`,
-                )
+                .map((row) => `${row.name} @ ${formatBaht(row.unit_price)}`)
                 .join(", ")),
       );
       problems += 1;
     }
   }
 
-  if (groupEntries.length > 0) {
-    const order = orderBySender.get(groupSender);
-    const messages = order
-      ? (messagesByOrder.get(order.id) ?? [])
-      : [];
+  return problems;
+}
 
-    if (!order || messages.length !== groupEntries.length) {
-      console.log(
-        `✖ --group ควรได้ 1 ใบที่มี ${groupEntries.length} ข้อความ ` +
-          `แต่ได้ ${order ? messages.length : 0}`,
-      );
-      problems += 1;
-    }
+/**
+ * ตรวจว่าข้อความหลายข้อความถูกรวมเป็นออเดอร์เดียวจริง
+ *
+ * ใช้ทั้ง --group และ --burst (ต่างกันแค่ burst ส่งแยก request)
+ */
+function verifyGrouped(results, entries, label) {
+  if (entries.length === 0) return 0;
 
-    if (order) {
-      const items = itemsByOrder.get(order.id) ?? [];
+  const messages = entries.map((entry) => entryMessage(results, entry));
+  const missing = messages.filter((message) => !message).length;
 
-      for (const entry of groupEntries) {
-        if (!entry.expected) continue;
-
-        const found = items.some(
-          (item) =>
-            item.name === entry.expected.name &&
-            item.unit_price === entry.expected.price,
-        );
-
-        if (!found) {
-          console.log(
-            `✖ --group ไม่พบ ${entry.expected.name} @ ` +
-              `${formatBaht(entry.expected.price)}`,
-          );
-          problems += 1;
-        }
-      }
-    }
+  if (missing > 0) {
+    console.log(
+      `✖ ${label} ไม่พบข้อความ ${missing}/${entries.length} ในฐานข้อมูล`,
+    );
+    return 1;
   }
+
+  const orderIds = new Set(messages.map((message) => message.order_id));
+
+  if (orderIds.size !== 1) {
+    console.log(`✖ ${label} ควรได้ 1 ใบ แต่ได้ ${orderIds.size} ใบ`);
+    return 1;
+  }
+
+  let problems = 0;
+  const orderId = [...orderIds][0];
+  const stored = results.messagesByOrder.get(orderId) ?? [];
+
+  if (stored.length !== entries.length) {
+    console.log(
+      `✖ ${label} ควรมี ${entries.length} ข้อความในใบเดียว แต่มี ${stored.length}`,
+    );
+    problems += 1;
+  }
+
+  return problems + verifyMatches(results, entries, label);
+}
+
+function verifyResults(results, { scenario, groupEntries, burstEntries }) {
+  let problems = 0;
+
+  problems += verifyMatches(results, scenario, "ข้อความ");
+  problems += verifyGrouped(results, groupEntries, "--group");
+  problems += verifyGrouped(results, burstEntries, "--burst");
 
   if (problems === 0) {
     console.log("\n✔ ผลตรงกับที่คาด");
@@ -550,6 +688,22 @@ async function cleanup(service, createdMenuIds = []) {
           .delete()
           .like("name", `${TEST_PREFIX}%`),
     ],
+    [
+      "line_link_attempts",
+      () =>
+        service
+          .from("line_link_attempts")
+          .delete()
+          .like("line_user_id", `${SENDER_PREFIX}%`),
+    ],
+    [
+      "users (line link)",
+      () =>
+        service
+          .from("users")
+          .update({ line_user_id: null, line_linked_at: null })
+          .like("line_user_id", `${SENDER_PREFIX}%`),
+    ],
   ];
 
   for (const [label, run] of steps) {
@@ -573,6 +727,298 @@ async function cleanup(service, createdMenuIds = []) {
       console.log(`  ✓ เมนูที่สร้างรอบนี้ ${createdMenuIds.length} รายการ`);
     }
   }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function classifyText(text) {
+  const trimmed = text.trim();
+  if (trimmed === RECEIVED_ORDERS_COMMAND) return "listed";
+  if (LINK_COMMAND_PATTERN.test(trimmed)) return "link";
+  return "recorded";
+}
+
+function emptySummary() {
+  return {
+    received: 0,
+    recorded: 0,
+    duplicate: 0,
+    ignored: 0,
+    linked: 0,
+    linkFailed: 0,
+    listed: 0,
+    postback: 0,
+  };
+}
+
+function mergeSummary(total, next) {
+  for (const key of Object.keys(total)) {
+    total[key] += next[key] ?? 0;
+  }
+}
+
+function printSummary(summary, label) {
+  console.log(
+    `${label}: received=${summary.received} recorded=${summary.recorded} ` +
+      `duplicate=${summary.duplicate} ignored=${summary.ignored} ` +
+      `listed=${summary.listed} postback=${summary.postback}`,
+  );
+}
+
+/**
+ * LINE API base URL ที่จะตรวจข้อความขาออก
+ *
+ * ใช้ --stub-url ก่อน แล้วจึง LINE_API_BASE_URL และรับเฉพาะ local เท่านั้น
+ * ถ้าตั้งเป็น URL อื่นจะข้ามการตรวจเพื่อไม่ยิงไปหาอะไรที่อยู่นอกเครื่อง
+ */
+function resolveStub(options) {
+  const value = options.stubUrl ?? process.env.LINE_API_BASE_URL;
+  if (!value) return null;
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    fail(`LINE API base URL ไม่ถูกต้อง: ${value}`);
+  }
+
+  if (!isLocalHost(url.hostname)) {
+    console.log(
+      `ข้ามการตรวจขาออก: ${value} ไม่ใช่ LINE stub บนเครื่อง (${url.hostname})`,
+    );
+    return null;
+  }
+
+  return value.replace(/\/+$/, "");
+}
+
+async function stubRequest(base, path, { method = "GET", body } = {}) {
+  let response;
+
+  try {
+    response = await fetch(`${base}${path}`, {
+      method,
+      ...(body
+        ? {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    });
+  } catch (error) {
+    fail(
+      `เชื่อมต่อ LINE stub ที่ ${base} ไม่ได้: ` +
+        `${error instanceof Error ? error.message : String(error)}\n` +
+        "เปิดอีก terminal แล้วรัน npm run dev:line-stub",
+    );
+  }
+
+  if (!response.ok) {
+    fail(`LINE stub ตอบ ${response.status} ที่ ${path}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * อ่านสิ่งที่บอทส่งออกจาก stub และยืนยันว่าไม่มีการเรียก push
+ *
+ * ค่าเริ่มต้นตรวจทุกครั้งที่ตั้ง stub ไว้ ส่วน --assert-no-push บังคับว่า
+ * ต้องมี stub ให้ตรวจ (ใช้เป็น gate ของ ticket 08)
+ */
+async function reportOutbound({ stub, options, expectedReplies }) {
+  if (!stub) {
+    if (options.assertNoPush) {
+      fail(
+        "--assert-no-push ต้องมี LINE_API_BASE_URL ที่ชี้ไป stub บนเครื่อง\n" +
+          "ตั้ง LINE_API_BASE_URL=http://127.0.0.1:3100 ใน .env.local แล้ว restart dev server",
+      );
+    }
+
+    console.log(
+      "\nไม่ได้ตั้ง LINE_API_BASE_URL ที่เป็น local — ข้ามการตรวจข้อความขาออก",
+    );
+    return 0;
+  }
+
+  const summary = await stubRequest(stub, "/__stub/summary");
+
+  console.log(
+    `\nขาออกที่ stub: reply=${summary.reply} push=${summary.push} ` +
+      `multicast=${summary.multicast} broadcast=${summary.broadcast} ` +
+      `reply token ซ้ำ=${summary.reusedReplyTokens}`,
+  );
+
+  if (options.showPayload) {
+    const { requests } = await stubRequest(stub, "/__stub/requests");
+
+    for (const request of requests) {
+      console.log(
+        `\n  ${request.kind} ${request.path} (${request.bytes} bytes)`,
+      );
+      console.log(JSON.stringify(request.body, null, 2));
+    }
+  }
+
+  let problems = 0;
+
+  // กันการตรวจหลอก: ถ้ามีคำสั่งที่ต้องตอบแต่ stub ไม่เห็นคำขอเลย
+  // แปลว่า dev server ยังไม่ได้ชี้ LINE_API_BASE_URL มาที่ stub
+  if (expectedReplies > 0 && summary.total === 0) {
+    console.log(
+      "✖ มีคำสั่งที่ต้องตอบแต่ไม่มีคำขอมาถึง stub — " +
+        "ตรวจว่า dev server ตั้ง LINE_API_BASE_URL แล้ว restart",
+    );
+    problems += 1;
+  }
+
+  if (
+    summary.push +
+      summary.multicast +
+      summary.broadcast +
+      summary.narrowcast >
+    0
+  ) {
+    console.log(
+      "✖ พบ push/multicast/broadcast ซึ่งระบบนี้ห้ามใช้ (ADR-0009)",
+    );
+    problems += 1;
+  }
+
+  if (summary.reusedReplyTokens > 0) {
+    console.log(
+      `✖ มี reply token ที่ถูกใช้ซ้ำ ${summary.reusedReplyTokens} ตัว (token ใช้ได้ครั้งเดียว)`,
+    );
+    problems += 1;
+  }
+
+  if (options.assertNoPush && problems === 0) {
+    console.log(
+      "✔ ไม่มีการเรียก push/multicast/broadcast และไม่ใช้ reply token ซ้ำ",
+    );
+  }
+
+  return problems;
+}
+
+async function findUser(service, email) {
+  const normalized = email.trim().toLowerCase();
+  const { data, error } = await service
+    .from("users")
+    .select("id, email, display_name, status, line_user_id")
+    .ilike("email", normalized)
+    .maybeSingle();
+
+  if (error) fail(`อ่าน users ไม่สำเร็จ: ${error.message}`);
+  if (!data) {
+    fail(
+      `ไม่พบบัญชี ${email} ใน Supabase local\n` +
+        "สร้างบัญชี dev ด้วย npm run db:seed:dev-users หรือระบุอีเมลที่มีอยู่",
+    );
+  }
+  if (data.status !== "active") {
+    fail(`บัญชี ${email} ไม่ active (${data.status})`);
+  }
+
+  return data;
+}
+
+/**
+ * หา LINE userId ที่ผูกกับ Staff แล้ว
+ *
+ * --as ใช้การผูกเดิมเท่านั้น ส่วน --link จะออกรหัสแล้วส่งคำสั่ง ผูก <รหัส>
+ * ผ่าน webhook จริงเมื่อบัญชียังไม่ผูก จึงได้ผลเหมือนผู้ใช้ผูกเองบน LINE
+ */
+async function resolveSender(
+  service,
+  options,
+  { channelSecret, targetUrl, runId },
+) {
+  const email = options.link ?? options.as;
+
+  if (!email) {
+    fail(
+      "ต้องระบุ --link <email> หรือ --as <email>\n" +
+        "ตั้งแต่ ticket 06 ระบบรับเฉพาะข้อความจาก LINE ที่ผูกกับ Staff แล้ว\n" +
+        "ครั้งแรกใช้ --link <อีเมลบัญชี dev> เพื่อให้ตัวจำลองผูกบัญชีให้",
+    );
+  }
+
+  const user = await findUser(service, email);
+
+  if (options.as) {
+    if (!user.line_user_id) {
+      fail(`บัญชี ${email} ยังไม่ผูก LINE — ใช้ --link ${email} แทน`);
+    }
+    console.log(`ใช้ LINE userId ที่ผูกอยู่แล้วของ ${email}`);
+    return { sender: user.line_user_id, linkedNow: false };
+  }
+
+  if (user.line_user_id) {
+    console.log(`บัญชี ${email} ผูก LINE อยู่แล้ว ใช้การผูกเดิม`);
+    return { sender: user.line_user_id, linkedNow: false };
+  }
+
+  const pepper = process.env.LINE_LINK_CODE_PEPPER;
+  if (!pepper) {
+    fail(
+      "ไม่พบ LINE_LINK_CODE_PEPPER\n" +
+        "ตั้งค่าใน .env.local ให้ตรงกับ dev server แล้วรันใหม่",
+    );
+  }
+
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const codeHash = createHmac("sha256", pepper)
+    .update(`${LINK_HASH_DOMAIN}${code}`, "utf8")
+    .digest("hex");
+
+  const { data, error } = await service.rpc("issue_line_link_code", {
+    p_user_id: user.id,
+    p_code_hash: codeHash,
+  });
+
+  if (error) fail(`ออกรหัสผูกไม่สำเร็จ: ${error.message}`);
+  if (!data || data.outcome !== "ok") {
+    fail(`ออกรหัสผูกไม่สำเร็จ: ${data?.outcome ?? "ไม่ทราบสาเหตุ"}`);
+  }
+
+  const sender = `${SENDER_PREFIX}${runId}-staff`;
+  const summary = await postWebhook({
+    targetUrl,
+    channelSecret,
+    events: [
+      textEvent({
+        eventId: `${EVENT_PREFIX}${runId}-link`,
+        userId: sender,
+        text: `ผูก ${code}`,
+        timestamp: Date.now(),
+        replyToken: `rt-dev-${runId}-link`,
+      }),
+    ],
+  });
+
+  if (summary.linked !== 1) {
+    fail(
+      `ผูกบัญชีไม่สำเร็จ (linked=${summary.linked ?? 0})\n` +
+        "ตรวจว่า LINE_LINK_CODE_PEPPER ใน .env.local ตรงกับ dev server",
+    );
+  }
+
+  const { data: linked, error: checkError } = await service
+    .from("users")
+    .select("line_user_id")
+    .eq("id", user.id)
+    .single();
+
+  if (checkError) fail(`ตรวจการผูกไม่สำเร็จ: ${checkError.message}`);
+  if (linked.line_user_id !== sender) {
+    fail("ผูกบัญชีแล้วแต่ line_user_id ไม่ตรงกับ sender ของตัวจำลอง");
+  }
+
+  console.log(`ผูกบัญชี ${email} กับ ${sender} แล้ว`);
+  return { sender, linkedNow: true };
 }
 
 async function main() {
@@ -620,6 +1066,18 @@ async function main() {
     return;
   }
 
+  const stub = resolveStub(options);
+  if (stub) {
+    await stubRequest(stub, "/__stub/reset", { method: "POST" });
+  }
+
+  const runId = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+  const { sender, linkedNow } = await resolveSender(service, options, {
+    channelSecret,
+    targetUrl: options.url,
+    runId,
+  });
+
   const seed = options.seed ? parseSeed(options.seed) : DEFAULT_MENUS;
   const cases =
     options.texts.length > 0
@@ -629,76 +1087,160 @@ async function main() {
           expected: { name: menu.name, price: menu.basePrice },
         }));
 
-  if (options.group && cases.length < 2) {
-    fail("--group ต้องมีอย่างน้อย 2 ข้อความ (หรือ seed 2 เมนู)");
+  // การผูกบัญชีต้องผ่าน --link เพื่อให้ตรวจผลการผูกได้จริง
+  const linkCase = cases.find((item) => classifyText(item.text) === "link");
+  if (linkCase) {
+    fail(
+      `ส่งคำสั่ง "ผูก <รหัส>" ผ่าน --text ไม่ได้ — ใช้ --link <email> แทน`,
+    );
+  }
+
+  // คำสั่งไม่สร้างข้อความ จึงใช้เป็นเคสของ --group/--burst ไม่ได้
+  const groupedCases = cases.filter(
+    (item) => classifyText(item.text) === "recorded",
+  );
+
+  if (options.group && groupedCases.length < 2) {
+    fail("--group ต้องมีอย่างน้อย 2 ข้อความที่ไม่ใช่คำสั่ง");
+  }
+  if (options.burst > 0 && groupedCases.length === 0) {
+    fail("--burst ต้องมีข้อความที่ไม่ใช่คำสั่งอย่างน้อย 1 ข้อความ");
   }
 
   const { createdMenuIds } = await ensureMenus(service, seed);
-  const runId = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
   const baseTimestamp = Date.now();
 
-  const scenario = cases.map((item, index) => {
-    const userId = `${SENDER_PREFIX}${runId}-${index}`;
-    return {
-      userId,
-      expected: item.expected,
-      event: textEvent({
-        eventId: `${EVENT_PREFIX}${runId}-${index}-${randomUUID()}`,
-        userId,
-        text: item.text,
-        timestamp: baseTimestamp + index * 1000,
-      }),
-    };
-  });
+  const scenario = cases.map((item, index) => ({
+    expected: item.expected,
+    event: textEvent({
+      eventId: `${EVENT_PREFIX}${runId}-${index}-${randomUUID()}`,
+      userId: sender,
+      text: item.text,
+      timestamp: baseTimestamp + index * 1000,
+      replyToken: `rt-dev-${runId}-${index}`,
+    }),
+  }));
 
-  const groupSender = `${SENDER_PREFIX}${runId}-group`;
   const groupEntries = options.group
-    ? cases.slice(0, 2).map((item, index) => ({
-        userId: groupSender,
+    ? groupedCases.slice(0, 2).map((item, index) => ({
         expected: item.expected,
         event: textEvent({
           eventId: `${EVENT_PREFIX}${runId}-group-${index}-${randomUUID()}`,
-          userId: groupSender,
+          userId: sender,
           text: item.text,
           timestamp: baseTimestamp + 60_000 + index * 2000,
+          replyToken: `rt-dev-${runId}-group-${index}`,
         }),
       }))
     : [];
 
-  const entries = [...scenario, ...groupEntries];
-  const events = entries.map((entry) => entry.event);
+  const burstEntries =
+    options.burst > 0
+      ? Array.from({ length: options.burst }, (_, index) => {
+          const item = groupedCases[index % groupedCases.length];
 
-  console.log(
-    `\nส่ง ${events.length} ข้อความไป ${options.url}/api/line/webhook`,
+          return {
+            expected: item.expected,
+            event: textEvent({
+              eventId: `${EVENT_PREFIX}${runId}-burst-${index}-${randomUUID()}`,
+              userId: sender,
+              text: item.text,
+              timestamp: baseTimestamp + 120_000 + index * BURST_GAP_MS,
+              replyToken: `rt-dev-${runId}-burst-${index}`,
+            }),
+          };
+        })
+      : [];
+
+  const postbacks = options.postbacks.map((data, index) =>
+    postbackEvent({
+      eventId: `${EVENT_PREFIX}${runId}-postback-${index}`,
+      userId: sender,
+      data,
+      timestamp: baseTimestamp + 180_000 + index * 1000,
+      replyToken: `rt-dev-${runId}-postback-${index}`,
+    }),
   );
 
-  const summary = await postWebhook({
-    targetUrl: options.url,
-    channelSecret,
-    events,
-  });
+  const summary = emptySummary();
+  const mainEntries = [...scenario, ...groupEntries];
 
-  console.log(
-    `webhook: received=${summary.received} recorded=${summary.recorded} ` +
-      `duplicate=${summary.duplicate} ignored=${summary.ignored}`,
-  );
-
-  if (summary.recorded !== events.length) {
+  if (mainEntries.length > 0) {
     console.log(
-      `✖ คาดว่าจะบันทึก ${events.length} แต่บันทึก ${summary.recorded}`,
+      `\nส่ง ${mainEntries.length} ข้อความไป ${options.url}/api/line/webhook`,
     );
+
+    const mainSummary = await postWebhook({
+      targetUrl: options.url,
+      channelSecret,
+      events: mainEntries.map((entry) => entry.event),
+    });
+
+    printSummary(mainSummary, "webhook");
+    mergeSummary(summary, mainSummary);
   }
 
-  const userIds = [...new Set(entries.map((entry) => entry.userId))];
-  const results = await loadResults(service, userIds);
+  // burst ส่งแยก request เหมือน LINE ส่งข้อความติดกันจริง
+  for (const [index, entry] of burstEntries.entries()) {
+    if (index > 0) await sleep(BURST_GAP_MS);
+
+    const burstSummary = await postWebhook({
+      targetUrl: options.url,
+      channelSecret,
+      events: [entry.event],
+    });
+
+    printSummary(burstSummary, `burst ${index + 1}/${burstEntries.length}`);
+    mergeSummary(summary, burstSummary);
+  }
+
+  if (postbacks.length > 0) {
+    const postbackSummary = await postWebhook({
+      targetUrl: options.url,
+      channelSecret,
+      events: postbacks,
+    });
+
+    printSummary(postbackSummary, "postback");
+    mergeSummary(summary, postbackSummary);
+  }
+
+  const expected = {
+    recorded: 0,
+    listed: 0,
+    ignored: 0,
+    postback: postbacks.length,
+  };
+
+  for (const entry of [...scenario, ...groupEntries, ...burstEntries]) {
+    const kind = classifyText(entry.event.message.text);
+    if (kind === "listed") expected.listed += 1;
+    else expected.recorded += 1;
+  }
+
+  let problems = 0;
+
+  for (const key of Object.keys(expected)) {
+    if (summary[key] !== expected[key]) {
+      console.log(`✖ ${key}: คาด ${expected[key]} แต่ได้ ${summary[key]}`);
+      problems += 1;
+    }
+  }
+
+  const results = await loadResults(service, [sender]);
   printResults(results);
 
-  const problems = verifyResults(
-    results,
+  problems += verifyResults(results, {
     scenario,
     groupEntries,
-    groupSender,
-  );
+    burstEntries,
+  });
+
+  problems += await reportOutbound({
+    stub,
+    options,
+    expectedReplies: expected.listed + (linkedNow ? 1 : 0),
+  });
 
   if (options.cleanup) {
     await cleanup(service, createdMenuIds);
@@ -709,7 +1251,7 @@ async function main() {
     );
   }
 
-  if (problems > 0 || summary.recorded !== events.length) {
+  if (problems > 0) {
     process.exitCode = 1;
   }
 }

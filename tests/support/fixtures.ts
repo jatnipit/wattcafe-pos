@@ -33,6 +33,33 @@ export function textMessageEvent(overrides: TextMessageOverrides = {}) {
   };
 }
 
+export type PostbackEventOverrides = {
+  webhookEventId?: string;
+  userId?: string;
+  data?: string;
+  timestamp?: number;
+  replyToken?: string;
+  sourceType?: string;
+};
+
+/** event แบบ postback ที่ LINE ส่งเมื่อผู้ใช้กดปุ่มบน Flex/Rich Menu */
+export function postbackEvent(overrides: PostbackEventOverrides = {}) {
+  return {
+    type: "postback",
+    webhookEventId:
+      overrides.webhookEventId ?? "01HTESTPOSTBACK0000000000001",
+    timestamp: overrides.timestamp ?? 1_790_000_000_000,
+    ...(overrides.replyToken ? { replyToken: overrides.replyToken } : {}),
+    source: {
+      type: overrides.sourceType ?? "user",
+      userId: overrides.userId ?? "Utest0000000000000000000000001",
+    },
+    postback: {
+      data: overrides.data ?? "action=deliver&orderId=abc&version=1",
+    },
+  };
+}
+
 export function webhookPayload(events: unknown[]) {
   return { destination: "Udestination", events };
 }

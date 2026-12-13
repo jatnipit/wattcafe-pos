@@ -84,6 +84,8 @@ export type WebhookSummary = {
   linkFailed: number;
   /** จำนวนคำสั่ง `รายการออเดอร์` ที่ตอบกลับแล้ว */
   listed: number;
+  /** postback จากผู้ผูก (ปุ่มจริงจะทำงานใน ticket 10/11) */
+  postback: number;
 };
 
 /**
@@ -152,6 +154,7 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       linked: 0,
       linkFailed: 0,
       listed: 0,
+      postback: 0,
     };
 
     try {
@@ -165,20 +168,38 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
         const orderIds = new Set<string>();
 
         for (const event of payload.events) {
-          const body =
-            event.type === "message" && event.message?.type === "text"
-              ? event.message.text
-              : undefined;
           const senderLineUserId = event.source?.userId;
           const sourceType = event.source?.type;
 
           // เฉพาะแชต 1:1 กับ OA เท่านั้น: ข้อความจากกลุ่ม/ห้องถูกเพิกเฉย
           if (
-            !body ||
             !senderLineUserId ||
             sourceType !== "user" ||
             !event.webhookEventId
           ) {
+            summary.ignored += 1;
+            continue;
+          }
+
+          if (event.type === "postback") {
+            // ยังไม่มี action ของปุ่มจนถึง ticket 10/11: นับเฉพาะผู้ผูก
+            // เพื่อให้ตัวจำลองยืนยันได้ว่า event ผ่าน gate เดียวกับของจริง
+            const staff = await deps.findLinkedStaff(senderLineUserId);
+            if (!staff) {
+              summary.ignored += 1;
+              continue;
+            }
+
+            summary.postback += 1;
+            continue;
+          }
+
+          const body =
+            event.type === "message" && event.message?.type === "text"
+              ? event.message.text
+              : undefined;
+
+          if (!body) {
             summary.ignored += 1;
             continue;
           }

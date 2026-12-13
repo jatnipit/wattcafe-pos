@@ -32,7 +32,38 @@ export type LineReplyClient = {
   reply(input: LineReplyInput): Promise<void>;
 };
 
-const REPLY_ENDPOINT = "https://api.line.me/v2/bot/message/reply";
+const OFFICIAL_BASE_URL = "https://api.line.me";
+
+/** host ที่ถือว่าเป็น stub บนเครื่อง — ค่าอื่นต้องไม่ได้รับ access token */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * อนุญาต base URL เฉพาะ stub ที่อยู่บนเครื่อง
+ *
+ * `LINE_API_BASE_URL` เป็นค่าสำหรับพัฒนา ถ้าหลุดไปอยู่ใน hosted env
+ * ต้องไม่ส่ง channel access token ไปยัง host ที่ไม่รู้จัก จึงตกกลับไป
+ * ใช้ LINE จริงแทนการเชื่อมต่อปลายทางอื่น
+ */
+export function resolveLineBaseUrl(value: string | undefined): string {
+  if (!value) return OFFICIAL_BASE_URL;
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    console.warn("LINE_API_BASE_URL ไม่ใช่ URL ที่ถูกต้อง — ใช้ LINE จริงแทน");
+    return OFFICIAL_BASE_URL;
+  }
+
+  if (!LOOPBACK_HOSTS.has(url.hostname)) {
+    console.warn(
+      "LINE_API_BASE_URL ต้องชี้ไป localhost เท่านั้น — ใช้ LINE จริงแทน",
+    );
+    return OFFICIAL_BASE_URL;
+  }
+
+  return value.replace(/\/+$/, "");
+}
 
 export class LineReplyError extends Error {
   constructor(
@@ -46,12 +77,15 @@ export class LineReplyError extends Error {
 
 /**
  * @param fetch ใช้แทน fetch จริงในเทสต์ได้
+ * @param baseUrl ใช้ชี้ไป LINE API stub บนเครื่องได้ (ค่าเริ่มต้นคือ LINE จริง)
  */
 export function createLineReplyClient(options: {
   accessToken: string;
   fetch?: typeof fetch;
+  baseUrl?: string;
 }): LineReplyClient {
   const doFetch = options.fetch ?? fetch;
+  const baseUrl = resolveLineBaseUrl(options.baseUrl);
 
   return {
     async reply({ replyToken, messages }: LineReplyInput) {
@@ -70,7 +104,7 @@ export function createLineReplyClient(options: {
         );
       }
 
-      const response = await doFetch(REPLY_ENDPOINT, {
+      const response = await doFetch(`${baseUrl}/v2/bot/message/reply`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.accessToken}`,

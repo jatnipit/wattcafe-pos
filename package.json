@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:line-sim": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev/line-sim.mjs",
+    "dev:line-stub": "node scripts/dev/line-stub.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
