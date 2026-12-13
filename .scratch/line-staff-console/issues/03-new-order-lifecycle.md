@@ -22,4 +22,6 @@
 
 คง enum `draft`/`preparing` และข้อมูลเก่าไว้ตามแผนของ ticket 05 รวมถึง special case ของ `draft` ในรายงาน/Trash ที่ ticket 04–05 จะเก็บกวาด โดย ticket นี้เอา Preparing ออกจากสัญญาและ UI แล้ว ไม่ได้ลบข้อมูลหรือ preempt งานสองใบนั้น
 
+2026-12-13 — ประโยค "ช่องทาง LINE จะเติมให้อัตโนมัติในภายหลัง" ถูกยกเลิกแล้ว: ticket 11 (ยกเลิกจาก LINE) เป็น `wontfix` ร้านยกเลิกออเดอร์ผ่านเว็บเท่านั้น สิทธิ์และ history ตาม ticket นี้ยังเป็นสัญญาหลักของฝั่งเว็บ/API
+
 ตรวจแล้ว: `npm test` 348 passed (12 ไฟล์), `npm run typecheck`, `npm run lint` (ไม่มี error; warning มาจากไฟล์ skill ที่ไม่เกี่ยวข้อง), `npm run build` ผ่าน
