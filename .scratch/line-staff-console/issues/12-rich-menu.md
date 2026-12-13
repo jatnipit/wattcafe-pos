@@ -8,7 +8,7 @@
 
 - [ ] สร้าง Rich Menu ใน OA Manager ตาม checklist 7.2 สำเร็จ ตั้งเป็น default และเห็นบนมือถือ
 - [x] รูปเป็น JPEG/PNG กว้าง 800–2500 px สูง 250–1686 px อัตราส่วนกว้าง/สูงอย่างน้อย 1.45 และไม่เกิน 1MB ตัวอักษรไทยอ่านง่าย
-- [x] ปุ่มออเดอร์ใหม่/กำลังส่งยิง postback ที่ handler รองรับ และเปิดกระดานเปิดนอก LINE
+- [x] ปุ่มออเดอร์ใหม่/กำลังส่งส่งคำสั่งข้อความ `รายการออเดอร์`/`รายการกำลังส่ง` ที่ handler รองรับ และเปิดกระดานเปิดนอก LINE
 - [x] บน LINE for PC ที่ไม่แสดง Rich Menu ยังใช้คำสั่ง รายการออเดอร์ ได้
 - [x] ไม่มี secret ถูกพิมพ์หรือ commit (ขั้นตอนทำมือไม่ต้องใช้ token ในเครื่อง)
 - [x] เอกสารวิธีติดตั้งและอัปเดตเมนูครบ
@@ -19,7 +19,9 @@
 
 - ลบ `scripts/setup-rich-menu.ts` และ `tests/line-rich-menu.test.ts`; ย้อน `allowImportingTsExtensions` ใน `tsconfig.json`, `engines.node`, และ npm script `line:rich-menu`
 - เก็บรูปที่พร้อมอัปโหลดเป็น `docs/assets/rich-menu.png` (2500×843 PNG, 40 KB, 3 ช่อง ตัวอักษรไทย)
-- checklist 7.2 ระบุขั้นตอนใน OA Manager: ชื่อ `Watt Cafe Staff`, chat bar `เมนูร้าน`, ขนาด Compact 2500×843, action ต่อช่อง (`action=list-received`, `action=list-delivering`, URL `${APP_BASE_URL}/?openExternalBrowser=1`), ตั้ง default, ตรวจบนมือถือ, LINE for PC ใช้คำสั่ง, วิธีเปลี่ยนรูป/แก้ปุ่ม
+- checklist 7.2 ระบุขั้นตอนใน OA Manager: ชื่อ `Watt Cafe Staff`, chat bar `เมนูร้าน`, ขนาด Compact 2500×843, action ต่อช่อง (ข้อความ `รายการออเดอร์`, ข้อความ `รายการกำลังส่ง`, URL `${APP_BASE_URL}/?openExternalBrowser=1` + action label), ตั้ง default, ตรวจบนมือถือ, LINE for PC ใช้คำสั่ง, วิธีเปลี่ยนรูป/แก้ปุ่ม
+- OA Manager ไม่มี action ชนิด postback (มีแค่ลิงก์/ข้อความ/คูปอง/Shop card) จึงใช้ปุ่มข้อความแทน; postback เป็นไปได้เฉพาะเมนูที่สร้างผ่าน Messaging API และ LINE กำหนดว่าหนึ่งเมนูใช้เครื่องมือเดียว
+- การกดปุ่มข้อความจะเห็นคำสั่งในแชต 1 บับเบิล แล้วบอทตอบด้วย reply token; คำสั่งถูกตรวจก่อน intake จึงไม่สร้างออเดอร์
 - ไม่มีปุ่มยกเลิก (ticket 11 = wontfix) และยังไม่มี push
 
 **ขั้นที่เหลือ (มนุษย์ทำ):** ทำตาม checklist 7.2 บนมือถือ แล้วติ๊ก AC ข้อแรก

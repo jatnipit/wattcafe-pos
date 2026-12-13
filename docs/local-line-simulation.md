@@ -136,7 +136,7 @@ event ที่ส่งมีรูปร่างเหมือนของ L
 - การ์ดเก่า/version ไม่ตรงได้ข้อความ "สถานะหรือข้อมูลออเดอร์นี้เปลี่ยนไปแล้ว" พร้อมลิสต์ใหม่ (`stale=1`)
 - `orderId` และ `version` ดูได้จาก body ของ Flex ที่ตอบ (`--show-payload`) หรือจากแถว `orders` ใน Supabase local — version จะเพิ่มขึ้นทุกครั้งที่เปลี่ยนสถานะ
 
-> ปุ่ม Rich Menu ใช้ postback ชุดเดียวกับ `list-received`/`list-delivering` จึงทดสอบบนเครื่องด้วย `--postback` ได้โดยไม่ต้องติดตั้ง Rich Menu จริง (ดูวิธีติดตั้งใน `setup-checklist.md` ข้อ 7.2)
+> ปุ่ม Rich Menu ที่สร้างใน OA Manager ส่งคำสั่ง `รายการออเดอร์`/`รายการกำลังส่ง` จึงทดสอบบนเครื่องด้วย `--text` ได้โดยไม่ต้องติดตั้ง Rich Menu จริง ส่วน action `list-received`/`list-delivering` (postback) ใช้กับเมนูที่สร้างผ่าน Messaging API (ดูวิธีติดตั้งใน `setup-checklist.md` ข้อ 7.2)
 
 ## ทดสอบการรวมข้อความ 10 วินาที
 
