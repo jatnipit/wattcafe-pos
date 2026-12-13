@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
+import type { IntakeReplyTarget } from "@/src/line/intake-auto-reply";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { listRecentOrders } from "@/src/orders/queries";
 
@@ -27,20 +28,20 @@ const client = createClient(
 
 const store = createSupabaseMessageStore(client);
 
-function webhook(scheduled: string[] = []) {
+function webhook(scheduled: IntakeReplyTarget[] = []) {
   return createTestWebhook({
     channelSecret: CHANNEL_SECRET,
     store,
     loadDictionary: () => loadMatchDictionary(client),
-    scheduleIntakeFinalize: (orderIds) => {
-      scheduled.push(...orderIds);
+    scheduleIntakeReply: (targets) => {
+      scheduled.push(...targets);
     },
   });
 }
 
 async function send(
   overrides: TextMessageOverrides,
-  scheduled: string[] = [],
+  scheduled: IntakeReplyTarget[] = [],
 ) {
   const event = textMessageEvent(overrides);
   const response = await webhook(scheduled)(
@@ -485,8 +486,27 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
     expect(items[0].line_total).toBe(8000);
   });
 
+  it("จองสิทธิ์ตอบอัตโนมัติได้ครั้งเดียวและต้องหลังปิดหน้าต่างแล้ว", async () => {
+    await send({
+      webhookEventId: "01HORDER00000000000000000021",
+      userId: SENDER,
+      text: "โกโก้ปั่น 1 แก้ว",
+      timestamp: BASE_TIME,
+    });
+
+    const [order] = await listOrders();
+
+    // ยังไม่ปิดหน้าต่าง: ยังตอบไม่ได้
+    expect(await store.claimIntakeReply(order.id)).toBe(false);
+
+    await store.finalizeIntake({ orderId: order.id, at: await afterWindow() });
+
+    expect(await store.claimIntakeReply(order.id)).toBe(true);
+    expect(await store.claimIntakeReply(order.id)).toBe(false);
+  });
+
   it("webhook ตั้งเวลาปิดหน้าต่างให้ทุกใบที่ข้อความแตะ", async () => {
-    const scheduled: string[] = [];
+    const scheduled: IntakeReplyTarget[] = [];
 
     await send(
       {
@@ -494,6 +514,7 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
         userId: SENDER,
         text: "โกโก้ปั่น 1 แก้ว",
         timestamp: BASE_TIME,
+        replyToken: "rt-first",
       },
       scheduled,
     );
@@ -503,13 +524,53 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
         userId: SENDER,
         text: "ชาไทย 1 แก้ว",
         timestamp: BASE_TIME + 20_000,
+        replyToken: "rt-second",
       },
       scheduled,
     );
 
     const orders = await listOrders();
     expect(orders).toHaveLength(2);
-    expect(new Set(scheduled)).toEqual(new Set(orders.map((order) => order.id)));
+    expect(new Set(scheduled.map((target) => target.orderId))).toEqual(
+      new Set(orders.map((order) => order.id)),
+    );
+    expect(scheduled.map((target) => target.replyToken)).toEqual([
+      "rt-first",
+      "rt-second",
+    ]);
+  });
+
+  it("หลาย event ต่อเข้าใบเดียวใช้ reply token ของข้อความล่าสุด", async () => {
+    const scheduled: IntakeReplyTarget[] = [];
+    const events = [
+      textMessageEvent({
+        webhookEventId: "01HORDER00000000000000000022",
+        userId: SENDER,
+        text: "โกโก้ปั่น 1 แก้ว",
+        timestamp: BASE_TIME,
+        replyToken: "rt-older",
+      }),
+      textMessageEvent({
+        webhookEventId: "01HORDER00000000000000000023",
+        userId: SENDER,
+        text: "ชาไทย 1 แก้ว",
+        timestamp: BASE_TIME + 5_000,
+        replyToken: "rt-latest",
+      }),
+    ];
+
+    const response = await webhook(scheduled)(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload(events),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await listOrders()).toHaveLength(1);
+    expect(scheduled).toEqual([
+      { orderId: expect.any(String), replyToken: "rt-latest" },
+    ]);
   });
 
 });

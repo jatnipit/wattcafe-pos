@@ -35,6 +35,9 @@ const BURST_DEFAULT_COUNT = 3;
 const BURST_GAP_MS = 1500;
 /** (n - 1) * 1.5s ต้องไม่เกินหน้าต่าง 10 วินาที จึงรับได้สูงสุด 7 ข้อความ */
 const BURST_MAX_COUNT = Math.floor(10_000 / BURST_GAP_MS) + 1;
+/** หน้าต่าง intake 10s + เผื่อ finalize/reply; รอสูงสุดเท่านี้ก่อนสรุปผล */
+const AUTO_REPLY_TIMEOUT_MS = 15_000;
+const AUTO_REPLY_POLL_MS = 500;
 /** ต้องตรงกับ HASH_DOMAIN ใน src/line/link.ts */
 const LINK_HASH_DOMAIN = "watt-cafe-line-link:v1:";
 /** ต้องตรงกับ RECEIVED_ORDERS_COMMAND ใน src/line/received-orders.ts */
@@ -302,6 +305,7 @@ function printHelp() {
   --group                 เพิ่มเคสส่งสองข้อความห่างกัน 2 วินาที ต้องได้ใบเดียว
   --burst [จำนวน]         ส่งข้อความแยก request ห่างกัน ${BURST_GAP_MS / 1000} วินาที
                           ในหน้าต่าง 10 วินาที (ค่าเริ่มต้น ${BURST_DEFAULT_COUNT}, สูงสุด ${BURST_MAX_COUNT})
+                          เมื่อใช้กับ stub จะรอ ~10 วินาทีเพื่อยืนยันว่าบอทตอบครั้งเดียว
   --postback "<data>"     ส่ง postback พร้อม data (ใส่ซ้ำได้)
   --url <url>             ปลายทางของ dev server (ค่าเริ่มต้น ${DEFAULT_TARGET_URL})
   --stub-url <url>        ตรวจข้อความขาออกที่ LINE API stub (ค่าเริ่มต้นอ่าน LINE_API_BASE_URL)
@@ -552,6 +556,49 @@ function entryMessage(results, entry) {
   return results.messagesByKey.get(
     messageKey(entry.event.message.text, entry.event.timestamp),
   );
+}
+
+/** ใบที่ข้อความของรอบนี้ต่อเข้า ใช้คาดจำนวน auto-reply */
+function runOrderIds(results, entries) {
+  const ids = new Set();
+
+  for (const entry of entries) {
+    const message = entryMessage(results, entry);
+    if (message?.order_id) ids.add(message.order_id);
+  }
+
+  return ids;
+}
+
+/**
+ * ใบที่ตอบลิสต์อัตโนมัติไปแล้วก่อนรอบนี้
+ *
+ * ถ้ารอบใหม่รวมข้อความเข้าใบเดิมที่ตอบไปแล้ว ระบบจะไม่ตอบซ้ำตามกติกา
+ * จึงต้องไม่นับใบนั้นเป็น auto-reply ที่ต้องรอ
+ */
+async function repliedOrderIds(service, sender) {
+  const { data, error } = await service
+    .from("orders")
+    .select("id")
+    .eq("sender_line_user_id", sender)
+    .not("intake_replied_at", "is", null);
+
+  if (error) fail(`อ่านสถานะตอบอัตโนมัติไม่สำเร็จ: ${error.message}`);
+
+  return new Set((data ?? []).map((row) => row.id));
+}
+
+/** รอจน stub เห็นคำขอขาออกครบตามที่คาด หรือหมดเวลา */
+async function waitForOutbound(stub, expectedTotal) {
+  const deadline = Date.now() + AUTO_REPLY_TIMEOUT_MS;
+  let summary = await stubRequest(stub, "/__stub/summary");
+
+  while (summary.total < expectedTotal && Date.now() < deadline) {
+    await sleep(AUTO_REPLY_POLL_MS);
+    summary = await stubRequest(stub, "/__stub/summary");
+  }
+
+  return summary;
 }
 
 /**
@@ -828,7 +875,15 @@ async function stubRequest(base, path, { method = "GET", body } = {}) {
  * ค่าเริ่มต้นตรวจทุกครั้งที่ตั้ง stub ไว้ ส่วน --assert-no-push บังคับว่า
  * ต้องมี stub ให้ตรวจ (ใช้เป็น gate ของ ticket 08)
  */
-async function reportOutbound({ stub, options, expectedReplies }) {
+async function reportOutbound({
+  stub,
+  options,
+  expectedReplies,
+  verifyOutbound,
+  autoReplies,
+  burstReplyPrefix,
+  expectBurstReply,
+}) {
   if (!stub) {
     if (options.assertNoPush) {
       fail(
@@ -850,6 +905,7 @@ async function reportOutbound({ stub, options, expectedReplies }) {
       `multicast=${summary.multicast} broadcast=${summary.broadcast} ` +
       `reply token ซ้ำ=${summary.reusedReplyTokens}`,
   );
+  console.log(`ตอบลิสต์อัตโนมัติที่คาด: ${autoReplies} ใบ`);
 
   if (options.showPayload) {
     const { requests } = await stubRequest(stub, "/__stub/requests");
@@ -864,14 +920,41 @@ async function reportOutbound({ stub, options, expectedReplies }) {
 
   let problems = 0;
 
-  // กันการตรวจหลอก: ถ้ามีคำสั่งที่ต้องตอบแต่ stub ไม่เห็นคำขอเลย
-  // แปลว่า dev server ยังไม่ได้ชี้ LINE_API_BASE_URL มาที่ stub
-  if (expectedReplies > 0 && summary.total === 0) {
+  if (
+    verifyOutbound
+      ? summary.reply !== expectedReplies
+      : expectedReplies > 0 && summary.total === 0
+  ) {
     console.log(
-      "✖ มีคำสั่งที่ต้องตอบแต่ไม่มีคำขอมาถึง stub — " +
-        "ตรวจว่า dev server ตั้ง LINE_API_BASE_URL แล้ว restart",
+      verifyOutbound
+        ? `✖ คาด reply ${expectedReplies} ครั้ง แต่ stub ได้ ${summary.reply} ครั้ง` +
+          (summary.total === 0
+            ? " — ไม่มีคำขอมาถึง stub เลย ตรวจว่า dev server ตั้ง LINE_API_BASE_URL แล้ว restart"
+            : "")
+        : "✖ มีคำสั่งที่ต้องตอบแต่ไม่มีคำขอมาถึง stub — " +
+          "ตรวจว่า dev server ตั้ง LINE_API_BASE_URL แล้ว restart",
     );
     problems += 1;
+  }
+
+  // burst ต้องรวมเป็นใบเดียวและตอบครั้งเดียว: token ของ burst ถูกใช้ได้ตัวเดียว
+  if (expectBurstReply) {
+    const { requests } = await stubRequest(stub, "/__stub/requests");
+    const used = requests.filter(
+      (request) =>
+        request.kind === "reply" &&
+        typeof request.replyToken === "string" &&
+        request.replyToken.startsWith(burstReplyPrefix),
+    );
+
+    if (used.length !== 1) {
+      console.log(
+        `✖ burst ต้องตอบครั้งเดียว แต่พบ reply token ของ burst ถูกใช้ ${used.length} ตัว`,
+      );
+      problems += 1;
+    } else {
+      console.log("✔ burst รวมเป็นใบเดียวและตอบลิสต์ครั้งเดียว");
+    }
   }
 
   if (
@@ -1078,6 +1161,11 @@ async function main() {
     runId,
   });
 
+  // ใบที่ตอบอัตโนมัติไปแล้วก่อนรอบนี้ ระบบจะไม่ตอบซ้ำแม้มีข้อความใหม่มาต่อ
+  const repliedBeforeRun = stub
+    ? await repliedOrderIds(service, sender)
+    : new Set();
+
   const seed = options.seed ? parseSeed(options.seed) : DEFAULT_MENUS;
   const cases =
     options.texts.length > 0
@@ -1212,7 +1300,9 @@ async function main() {
     postback: postbacks.length,
   };
 
-  for (const entry of [...scenario, ...groupEntries, ...burstEntries]) {
+  const runEntries = [...scenario, ...groupEntries, ...burstEntries];
+
+  for (const entry of runEntries) {
     const kind = classifyText(entry.event.message.text);
     if (kind === "listed") expected.listed += 1;
     else expected.recorded += 1;
@@ -1224,6 +1314,33 @@ async function main() {
     if (summary[key] !== expected[key]) {
       console.log(`✖ ${key}: คาด ${expected[key]} แต่ได้ ${summary[key]}`);
       problems += 1;
+    }
+  }
+
+  const baseReplies = expected.listed + (linkedNow ? 1 : 0);
+  let autoReplies = 0;
+  let verifyOutbound = false;
+  let expectBurstReply = false;
+
+  // ticket 08 AC: เห็นว่าบอทตอบครั้งเดียวหลัง burst — รอ after() ของ dev server
+  // ให้ปิดหน้าต่างและตอบก่อนสรุปผล (ช้าลง ~10 วินาทีเฉพาะเมื่อใช้ --burst + stub)
+  if (stub && burstEntries.length > 0) {
+    const interim = await loadResults(service, [sender]);
+    const targets = [...runOrderIds(interim, runEntries)].filter(
+      (orderId) => !repliedBeforeRun.has(orderId),
+    );
+
+    autoReplies = targets.length;
+    verifyOutbound = true;
+
+    const burstOrderIds = [...runOrderIds(interim, burstEntries)];
+    expectBurstReply = burstOrderIds.some(
+      (orderId) => !repliedBeforeRun.has(orderId),
+    );
+
+    if (targets.length > 0) {
+      console.log(`\nรอ auto-reply ~10 วินาที (คาด ${targets.length} ใบ)...`);
+      await waitForOutbound(stub, baseReplies + autoReplies);
     }
   }
 
@@ -1239,7 +1356,11 @@ async function main() {
   problems += await reportOutbound({
     stub,
     options,
-    expectedReplies: expected.listed + (linkedNow ? 1 : 0),
+    expectedReplies: baseReplies + autoReplies,
+    verifyOutbound,
+    autoReplies,
+    burstReplyPrefix: `rt-dev-${runId}-burst-`,
+    expectBurstReply,
   });
 
   if (options.cleanup) {

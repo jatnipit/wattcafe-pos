@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSupabaseMessageStore } from "@/src/db/supabase-store";
+import type { IntakeReplyTarget } from "@/src/line/intake-auto-reply";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { listRecentMessages } from "@/src/messages/queries";
 
@@ -205,6 +206,75 @@ describe("POST /api/line/webhook", () => {
 
     expect(response.status).toBe(200);
     expect(await rowCounts()).toEqual({ events: 0, messages: 0, customers: 0 });
+  });
+
+  it("ตั้งเวลาตอบอัตโนมัติเฉพาะข้อความออเดอร์ ไม่รวมคำสั่งและ postback", async () => {
+    const scheduled: IntakeReplyTarget[] = [];
+    const handler = createTestWebhook({
+      channelSecret: CHANNEL_SECRET,
+      store: createSupabaseMessageStore(client),
+      loadDictionary: () => loadMatchDictionary(client),
+      scheduleIntakeReply: (targets) => {
+        scheduled.push(...targets);
+      },
+    });
+
+    await handler(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([
+          textMessageEvent({
+            webhookEventId: "01HSCHEDULE00000000000000001",
+            text: "โกโก้ปั่น 1 แก้ว",
+            replyToken: "rt-order",
+          }),
+        ]),
+      }),
+    );
+
+    expect(scheduled).toEqual([
+      { orderId: expect.any(String), replyToken: "rt-order" },
+    ]);
+
+    await handler(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([
+          textMessageEvent({
+            webhookEventId: "01HSCHEDULE00000000000000002",
+            text: "รายการออเดอร์",
+            timestamp: 1_790_000_010_000,
+            replyToken: "rt-list",
+          }),
+        ]),
+      }),
+    );
+    await handler(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([
+          textMessageEvent({
+            webhookEventId: "01HSCHEDULE00000000000000003",
+            text: "ผูก 123456",
+            timestamp: 1_790_000_020_000,
+            replyToken: "rt-link",
+          }),
+        ]),
+      }),
+    );
+    await handler(
+      webhookRequest({
+        channelSecret: CHANNEL_SECRET,
+        payload: webhookPayload([
+          postbackEvent({
+            webhookEventId: "01HSCHEDULE00000000000000004",
+            replyToken: "rt-postback",
+          }),
+        ]),
+      }),
+    );
+
+    expect(scheduled).toHaveLength(1);
   });
 
   it("เพิกเฉย event ที่ไม่ใช่ข้อความตัวอักษร", async () => {

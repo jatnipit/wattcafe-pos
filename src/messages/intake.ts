@@ -63,6 +63,13 @@ export interface MessageStore {
    * เรียกซ้ำได้และต้องไม่เพิ่ม fallback ซ้ำ
    */
   finalizeIntake(input: FinalizeIntakeInput): Promise<FinalizeIntakeResult>;
+  /**
+   * จองสิทธิ์ตอบลิสต์อัตโนมัติของใบหนึ่งใบ
+   *
+   * ต้อง atomic: เรียกพร้อมกันหลายครั้งต้องสำเร็จครั้งเดียว และต้องสำเร็จ
+   * หลัง finalize แล้วเท่านั้น ใบที่ถูกลบแล้วจองไม่ได้
+   */
+  claimIntakeReply(orderId: string): Promise<boolean>;
 }
 
 export type IntakeDeps = {

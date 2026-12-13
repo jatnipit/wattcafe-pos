@@ -4,6 +4,7 @@ import type {
 } from "@/src/auth/line-links";
 import type { LineMessage } from "@/src/line/client";
 import { parseWebhookPayload } from "@/src/line/events";
+import type { IntakeReplyTarget } from "@/src/line/intake-auto-reply";
 import {
   linkReplyText,
   parseLinkCommand,
@@ -57,12 +58,15 @@ export type WebhookHandlerDeps = {
   /** URL ฐานของเว็บ ใช้ทำลิงก์แก้ไข/เปิดกระดานใน Flex */
   appBaseUrl: string;
   /**
-   * ตั้งเวลาปิดหน้าต่าง intake หลังตอบ LINE แล้ว
+   * ตั้งเวลาปิดหน้าต่าง intake แล้วตอบลิสต์ออเดอร์ครั้งเดียวหลังตอบ LINE แล้ว
    *
    * ต้องเรียกหลังประมวลผลข้อความและไม่ทำให้ webhook ล้มถ้าตั้งเวลาไม่ได้
-   * production ใช้ after() ของ Next.js เพื่อรอ ~10 วินาทีแล้วเรียก finalize
+   * production ใช้ after() ของ Next.js เพื่อรอ ~10 วินาทีแล้ว finalize + ตอบ
+   * reply token ไม่ถูกเก็บลงฐานข้อมูล: ฟังก์ชันนี้ส่ง token ต่อให้ตัวจบงาน
    */
-  scheduleIntakeFinalize?: (orderIds: string[]) => void | Promise<void>;
+  scheduleIntakeReply?: (
+    targets: IntakeReplyTarget[],
+  ) => void | Promise<void>;
   /**
    * รอบล้างข้อมูลรายวัน (ADR-0007)
    *
@@ -165,7 +169,9 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
         const loadDictionary = () =>
           (dictionaryPromise ??= deps.loadDictionary());
 
-        const orderIds = new Set<string>();
+        // เก็บ reply token ล่าสุดของแต่ละใบไว้ในหน่วยความจำจนตัวจบงานส่ง
+        // event ที่ไม่มี token ต้องไม่ทับ token เดิม: ใบนั้นจะไม่ได้ตอบทั้งที่ยังมีโอกาส
+        const replyTargets = new Map<string, string | undefined>();
 
         for (const event of payload.events) {
           const senderLineUserId = event.source?.userId;
@@ -271,7 +277,13 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
           const outcome: IntakeOutcome = result.outcome;
           summary[outcome] += 1;
 
-          if (result.orderId) orderIds.add(result.orderId);
+          if (result.orderId) {
+            const token = event.replyToken;
+            // event ล่าสุดที่ไม่มี token ต้องไม่ลบ token เดิมที่ยังใช้ได้
+            if (token || !replyTargets.has(result.orderId)) {
+              replyTargets.set(result.orderId, token);
+            }
+          }
         }
 
         // มีข้อความเข้ามาจริง (ใหม่หรือซ้ำ) = ถึงคิวล้างของวันนี้ถ้ายังไม่เคยล้าง
@@ -286,9 +298,14 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
           }
         }
 
-        if (orderIds.size > 0 && deps.scheduleIntakeFinalize) {
+        if (replyTargets.size > 0 && deps.scheduleIntakeReply) {
           try {
-            await deps.scheduleIntakeFinalize([...orderIds]);
+            await deps.scheduleIntakeReply(
+              [...replyTargets].map(([orderId, replyToken]) => ({
+                orderId,
+                replyToken,
+              })),
+            );
           } catch (error) {
             // ข้อความถูกบันทึกแล้ว การตั้งเวลาปิดหน้าต่างพลาดไม่ควรทำให้ LINE ส่งซ้ำ
             if (process.env.NODE_ENV !== "test") {

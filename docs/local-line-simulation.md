@@ -14,6 +14,7 @@ LINE Messaging API มี webhook URL ได้ชุดเดียวต่อ
 - การรวมข้อความในหน้าต่าง 10 วินาที (รวมถึง burst ที่ส่งแยก request)
 - postback event พร้อม data และ gate ผู้ส่งที่ผูกบัญชี
 - การสร้างออเดอร์ Received และรายการบนกระดาน
+- การตอบลิสต์ออเดอร์อัตโนมัติหลังหน้าต่าง 10 วินาทีปิด (ตอบครั้งเดียวต่อใบ)
 - payload ขาออกที่บอทส่งไป LINE ผ่าน stub (reply เท่านั้น ไม่มี push)
 
 โดยไม่ต้องแตะ LINE console และไม่ต้องล็อกอิน Google
@@ -146,7 +147,15 @@ npm run dev:line-sim -- --as staff@example.com --burst
 
 ข้อความ burst ใช้ชุดเดียวกับ `--seed`/`--text` หมุนเวียนไปตามจำนวนที่ขอ
 
-> ถ้าตั้ง LINE API stub ไว้ (ดูหัวข้อถัดไป) สคริปต์จะรายงานจำนวน reply ที่บอทส่งออกด้วย — การยืนยันว่า "ตอบครั้งเดียวหลัง burst" จะสมบูรณ์เมื่อ ticket 09 ทำ auto-reply เสร็จ
+## ตรวจ auto-reply หลัง burst
+
+เมื่อใช้ `--burst` ร่วมกับ LINE API stub สคริปต์จะรอประมาณ 10 วินาทีให้ `after()` ของ dev server ปิดหน้าต่าง intake แล้วตอบลิสต์ จากนั้นตรวจว่า:
+
+- burst ทั้งชุดรวมเป็นใบเดียว — สคริปต์จะเห็น reply token ของ burst ถูกใช้ **แค่ 1 ตัว**
+- จำนวน reply ทั้งหมดตรงกับที่คาด (reply ของการผูกบัญชี + คำสั่ง `รายการออเดอร์` + auto-reply ต่อใบ)
+- ไม่มี push/multicast/broadcast และไม่มี reply token ถูกใช้ซ้ำ
+
+> การรอทำให้รอบที่ใช้ `--burst` + stub ช้าลง ~10 วินาที ถ้าไม่ตั้ง stub จะไม่มีการรอและไม่ตรวจ auto-reply
 
 ## ตรวจข้อความขาออกด้วย LINE API stub
 
@@ -171,10 +180,12 @@ stub ทำให้เห็น body ที่บอทจะส่งไป LI
 
 ```text
 ขาออกที่ stub: reply=1 push=0 multicast=0 broadcast=0 reply token ซ้ำ=0
+ตอบลิสต์อัตโนมัติที่คาด: 0 ใบ
 ✔ ไม่มีการเรียก push/multicast/broadcast และไม่ใช้ reply token ซ้ำ
 ```
 
 - ถ้ามีคำสั่งที่ต้องตอบแต่ stub ไม่เห็นคำขอเลย สคริปต์จะพิมพ์ `✖` — มักเกิดจาก dev server ยังไม่ได้ตั้ง `LINE_API_BASE_URL` หรือยังไม่ restart
+- ถ้าใช้ `--burst` แล้ว auto-reply ไม่มาถึงภายใน ~15 วินาที สคริปต์จะพิมพ์ `✖` พร้อมจำนวน reply ที่คาด/ได้ — ตรวจ log ของ dev server ว่ามี `line intake finalize failed` หรือ `line intake auto-reply failed` หรือไม่
 - ถ้าบอทเผลอเรียก push/multicast/broadcast หรือใช้ reply token ซ้ำ สคริปต์จะพิมพ์ `✖` และ exit code 1
 - `--show-payload` พิมพ์ body ที่ส่งออกเต็ม ๆ (เช่น altText และจำนวน bubble ของ Flex)
 - ดูเองได้ที่ `GET http://127.0.0.1:3100/__stub/summary` และ `GET /__stub/requests`
@@ -236,7 +247,7 @@ npm run dev:line-sim -- --cleanup-only
 5. ส่งข้อความจากแอป LINE
 6. ดูผลที่ `http://localhost:3000`
 7. **เปลี่ยน Webhook URL กลับเป็น production ทันทีหลังเทส**
-8. ตรวจว่า auto-reply และ greeting ยังปิดอยู่ (ระบบตอบเองเฉพาะคำสั่งที่รองรับ เช่น `ผูก <รหัส>` และ `รายการออเดอร์` ตาม ADR-0009)
+8. ตรวจว่าระบบตอบเองเฉพาะที่ตั้งใจ: คำสั่ง `ผูก <รหัส>`, คำสั่ง `รายการออเดอร์` และลิสต์ออเดอร์อัตโนมัติหลังข้อความออเดอร์ ตาม ADR-0009 (ไม่มี push)
 
 ข้อควรระวัง:
 
@@ -255,6 +266,7 @@ npm run dev:line-sim -- --cleanup-only
 | `บัญชี ... ยังไม่ผูก LINE — ใช้ --link ...` | `--as` ใช้ได้เฉพาะบัญชีที่ผูกแล้ว ให้ใช้ `--link` หรือผูกที่ `/account/line` |
 | `ผูกบัญชีไม่สำเร็จ (linked=0)` | `LINE_LINK_CODE_PEPPER` ใน `.env.local` ไม่ตรงกับ dev server (หรือ dev อ่าน env ไม่ครบ) |
 | `เชื่อมต่อ LINE stub ... ไม่ได้` | ยังไม่ได้เปิด `npm run dev:line-stub` หรือ `LINE_API_BASE_URL` ผิด port |
+| `✖ คาด reply N ครั้ง แต่ stub ได้ M ครั้ง` | auto-reply ยังมาไม่ครบใน ~15 วินาที ดู log dev server (`intake finalize failed`, `auto-reply failed`) และตรวจว่า dev server restart หลังตั้ง `LINE_API_BASE_URL` |
 | `webhook ตอบ 400 invalid signature` | `LINE_CHANNEL_SECRET` ใน `.env.local` ไม่ตรงกับที่ dev server โหลด หรือแก้ env แล้วยังไม่ restart dev |
 | `webhook ตอบ 500 not configured` | dev server อ่าน env ไม่ครบ (รวม `APP_BASE_URL`) ให้ restart `npm run dev` |
 | `สร้างเมนูทดสอบไม่สำเร็จ ... duplicate` | มีคำที่ normalize แล้วซ้ำกับเมนูหรือค่าตัวเลือกเดิม เปลี่ยนชื่อใน `--seed` |

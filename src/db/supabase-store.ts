@@ -115,5 +115,15 @@ export function createSupabaseMessageStore(
         fallbackCreated: row.fallback_created,
       };
     },
+
+    async claimIntakeReply(orderId: string) {
+      const { data, error } = await client.rpc("claim_intake_reply", {
+        p_order_id: orderId,
+      });
+
+      if (error) throw error;
+
+      return data === true;
+    },
   };
 }
