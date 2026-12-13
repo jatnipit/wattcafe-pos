@@ -6,12 +6,13 @@ import {
   runIntakeAutoReply,
   type IntakeAutoReplyDeps,
 } from "@/src/line/intake-auto-reply";
-import type { ReceivedOrderCard } from "@/src/line/received-orders";
+import type { OrderCard } from "@/src/line/received-orders";
 import type { FinalizeIntakeResult } from "@/src/messages/intake";
 
-const CARD: ReceivedOrderCard = {
+const CARD: OrderCard = {
   id: "order-1",
   orderNumber: "260101-001",
+  version: 1,
   total: 4000,
   unmatched: false,
   paymentStatus: "unpaid",

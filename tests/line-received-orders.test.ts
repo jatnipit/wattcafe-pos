@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDeliveringOrdersMessage,
   buildReceivedOrdersMessage,
   isReceivedOrdersCommand,
-  type ReceivedOrderCard,
+  type OrderCard,
 } from "@/src/line/received-orders";
 import type { LineFlexMessage } from "@/src/line/client";
 import { formatMoney } from "@/src/orders/format";
@@ -16,7 +17,7 @@ type FlexText = {
 
 type FlexButton = {
   type: string;
-  action?: { type: string; label?: string; uri?: string };
+  action?: { type: string; label?: string; uri?: string; data?: string };
 };
 
 type FlexBubble = {
@@ -55,10 +56,11 @@ function actions(bubble: FlexBubble) {
   );
 }
 
-function order(overrides: Partial<ReceivedOrderCard> = {}): ReceivedOrderCard {
+function order(overrides: Partial<OrderCard> = {}): OrderCard {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     orderNumber: "261212-001",
+    version: 1,
     total: 9_000,
     unmatched: false,
     paymentStatus: "unpaid",
@@ -128,6 +130,11 @@ describe("buildReceivedOrdersMessage", () => {
     expect(lines).toContain(`รวม ${formatMoney(9_000)}`);
 
     expect(actions(bubble)).toEqual([
+      {
+        type: "postback",
+        label: "พร้อมส่ง",
+        data: "action=deliver&orderId=11111111-1111-4111-8111-111111111111&version=1",
+      },
       {
         type: "uri",
         label: "แก้ไขออเดอร์",
@@ -239,8 +246,81 @@ describe("buildReceivedOrdersMessage", () => {
       appBaseUrl: `${BASE_URL}/`,
     });
 
-    expect(actions(bubbles(message)[0])[0].uri).toBe(
+    expect(actions(bubbles(message)[0])[1].uri).toBe(
       `${BASE_URL}/orders/11111111-1111-4111-8111-111111111111?openExternalBrowser=1`,
     );
+  });
+});
+
+describe("buildDeliveringOrdersMessage", () => {
+  it("การ์ดกำลังส่งมีปุ่มส่งสำเร็จพร้อม orderId และ version", () => {
+    const message = buildDeliveringOrdersMessage({
+      orders: [order({ version: 4 })],
+      appBaseUrl: BASE_URL,
+    });
+
+    const [bubble] = bubbles(message);
+    expect(texts(bubble)).toContain("261212-001");
+
+    expect(actions(bubble)).toEqual([
+      {
+        type: "postback",
+        label: "ส่งสำเร็จ",
+        data: "action=delivered&orderId=11111111-1111-4111-8111-111111111111&version=4",
+      },
+    ]);
+  });
+
+  it("ไม่มีออเดอร์กำลังส่งได้บับเบิลว่างพร้อมเปิดแท็บ delivering", () => {
+    const message = buildDeliveringOrdersMessage({
+      orders: [],
+      appBaseUrl: BASE_URL,
+    });
+
+    const all = bubbles(message);
+    expect(all).toHaveLength(1);
+    expect(texts(all[0])).toContain("ไม่มีออเดอร์ที่กำลังส่ง");
+    expect(actions(all[0])).toEqual([
+      {
+        type: "uri",
+        label: "เปิดกระดาน",
+        uri: `${BASE_URL}/?tab=delivering&openExternalBrowser=1`,
+      },
+    ]);
+  });
+
+  it("เกิน 11 ใบเพิ่มบับเบิลสรุปที่เปิดแท็บ delivering", () => {
+    const orders = Array.from({ length: 13 }, (_, index) =>
+      order({
+        id: `order-${index}`,
+        orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
+      }),
+    );
+
+    const message = buildDeliveringOrdersMessage({
+      orders,
+      appBaseUrl: BASE_URL,
+    });
+    const all = bubbles(message);
+
+    expect(all).toHaveLength(12);
+    expect(texts(all[11])).toContain("อีก 2 ใบ");
+    expect(actions(all[11])).toEqual([
+      {
+        type: "uri",
+        label: "เปิดกระดาน",
+        uri: `${BASE_URL}/?tab=delivering&openExternalBrowser=1`,
+      },
+    ]);
+  });
+
+  it("altText บอกจำนวนออเดอร์กำลังส่ง", () => {
+    const message = buildDeliveringOrdersMessage({
+      orders: [order(), order({ id: "22222222-2222-4222-8222-222222222222" })],
+      appBaseUrl: BASE_URL,
+    });
+
+    expect(message.altText).toContain("กำลังส่ง");
+    expect(message.altText).toContain("2");
   });
 });

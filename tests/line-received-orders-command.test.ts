@@ -6,7 +6,10 @@ import { createSupabaseMessageStore } from "@/src/db/supabase-store";
 import type { LineFlexMessage, LineMessage } from "@/src/line/client";
 import { hashLinkCode } from "@/src/line/link";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
-import { listReceivedOrdersForLine } from "@/src/orders/received-orders";
+import {
+  listDeliveringOrdersForLine,
+  listReceivedOrdersForLine,
+} from "@/src/orders/received-orders";
 
 import { uniqueEmail } from "./support/auth";
 import { createTestSql, resetData } from "./support/db";
@@ -104,7 +107,10 @@ function webhook(
     hashLinkCode: (code) => hashLinkCode(PEPPER, code),
     redeemLinkCode: (input) => redeemLineLinkCode(client, input),
     reply,
-    loadReceivedOrders: () => listReceivedOrdersForLine(client),
+    loadOrders: (status) =>
+      status === "received"
+        ? listReceivedOrdersForLine(client)
+        : listDeliveringOrdersForLine(client),
     appBaseUrl: BASE_URL,
   });
 }

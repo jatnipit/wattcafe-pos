@@ -12,7 +12,7 @@ LINE Messaging API มี webhook URL ได้ชุดเดียวต่อ
 - การอ่าน dictionary จาก local Supabase
 - matcher ที่เลือกคำยาวสุด
 - การรวมข้อความในหน้าต่าง 10 วินาที (รวมถึง burst ที่ส่งแยก request)
-- postback event พร้อม data และ gate ผู้ส่งที่ผูกบัญชี
+- postback event พร้อม data, gate ผู้ส่งที่ผูกบัญชี และการเปลี่ยนสถานะจากปุ่ม
 - การสร้างออเดอร์ Received และรายการบนกระดาน
 - การตอบลิสต์ออเดอร์อัตโนมัติหลังหน้าต่าง 10 วินาทีปิด (ตอบครั้งเดียวต่อใบ)
 - payload ขาออกที่บอทส่งไป LINE ผ่าน stub (reply เท่านั้น ไม่มี push)
@@ -62,7 +62,7 @@ npm run dev:line-sim -- --link staff@example.com
 เมนูพร้อมใช้ 5 รายการ (สร้างใหม่ 0, ใช้ของเดิมและปรับราคา 5)
 
 ส่ง 5 ข้อความไป http://localhost:3000/api/line/webhook
-webhook: received=5 recorded=5 duplicate=0 ignored=0 listed=0 postback=0
+webhook: received=5 recorded=5 duplicate=0 ignored=0 listed=0 postback=0 actioned=0 stale=0
 
 ออเดอร์ที่สร้าง:
 
@@ -115,19 +115,26 @@ npm run dev:line-sim -- --as staff@example.com --text "โกโก้ปั่�
 
 โหมด `--text` จะไม่ตรวจ expected อัตโนมัติ เพราะไม่รู้ว่าข้อความนั้นควรจับเมนูอะไร แต่ยังพิมพ์รายการที่ matcher จับได้ให้ดู
 
-ถ้าข้อความที่ส่งเป็นคำสั่งที่ระบบรองรับ (เช่น `รายการออเดอร์`) สคริปต์จะไม่คาดหวังว่าต้องมีข้อความในฐานข้อมูล และจะรายงาน `listed` ในผลรวมแทน
+ถ้าข้อความที่ส่งเป็นคำสั่งที่ระบบรองรับ (`รายการออเดอร์` หรือ `รายการกำลังส่ง`) สคริปต์จะไม่คาดหวังว่าต้องมีข้อความในฐานข้อมูล และจะรายงาน `listed` ในผลรวมแทน
 
 ## จำลอง postback
 
 ส่ง event แบบ postback พร้อม data ได้ด้วย `--postback` (ใส่ซ้ำได้):
 
 ```powershell
-npm run dev:line-sim -- --as staff@example.com --postback "action=deliver&orderId=<id>&version=1"
+npm run dev:line-sim -- --as staff@example.com --postback "action=list-delivering"
+npm run dev:line-sim -- --as staff@example.com --postback "action=list-received"
+npm run dev:line-sim -- --as staff@example.com --postback "action=deliver&orderId=<uuid>&version=<n>"
+npm run dev:line-sim -- --as staff@example.com --postback "action=delivered&orderId=<uuid>&version=<n>"
 ```
 
-event ที่ส่งมีรูปร่างเหมือนของ LINE จริง (`type: "postback"`, `postback.data`, `replyToken` ของตัวเอง) และผ่าน route, ลายเซ็น และ gate ผู้ผูกคนเดียวกับ event จริง ผลรวมจะแสดง `postback=N` เมื่อ handler รับแล้ว
+event ที่ส่งมีรูปร่างเหมือนของ LINE จริง (`type: "postback"`, `postback.data`, `replyToken` ของตัวเอง) และผ่าน route, ลายเซ็น และ gate ผู้ผูกคนเดียวกับ event จริง ผลรวมจะแสดง `postback=N actioned=N stale=N`
 
-> ปุ่มจริงจะเริ่มทำงานใน ticket 10/11 — ตอนนี้ handler นับ postback จากผู้ผูกและไม่สร้างข้อความ/ออเดอร์
+- `list-received` / `list-delivering` ตอบ Flex ลิสต์ของแท็บนั้น
+- `deliver` ย้าย Received → Delivering และตอบลิสต์ Received ใหม่
+- `delivered` ย้าย Delivering → Delivered และตอบลิสต์กำลังส่งใหม่
+- การ์ดเก่า/version ไม่ตรงได้ข้อความ "สถานะหรือข้อมูลออเดอร์นี้เปลี่ยนไปแล้ว" พร้อมลิสต์ใหม่ (`stale=1`)
+- `orderId` และ `version` ดูได้จาก body ของ Flex ที่ตอบ (`--show-payload`) หรือจากแถว `orders` ใน Supabase local — version จะเพิ่มขึ้นทุกครั้งที่เปลี่ยนสถานะ
 
 ## ทดสอบการรวมข้อความ 10 วินาที
 
@@ -216,7 +223,7 @@ npm run dev:line-sim -- --cleanup-only
 --text "ข้อความ"        ส่งข้อความนี้แทนชุดเริ่มต้น (ใส่ซ้ำได้)
 --group                 เพิ่มเคสสองข้อความห่างกัน 2 วินาที ต้องได้ใบเดียว
 --burst [จำนวน]         ส่งข้อความแยก request ห่างกัน 1.5 วินาที (ค่าเริ่มต้น 3)
---postback "<data>"     ส่ง postback พร้อม data (ใส่ซ้ำได้)
+--postback "<data>"     ส่ง postback พร้อม data (ใส่ซ้ำได้) เช่น action=list-delivering
 --url <url>             ปลายทาง dev server (ค่าเริ่มต้น http://localhost:3000)
 --stub-url <url>        ตรวจข้อความขาออกที่ LINE API stub (ค่าเริ่มต้น LINE_API_BASE_URL)
 --assert-no-push        บังคับว่าต้องตรวจกับ stub และห้ามมี push/multicast/broadcast

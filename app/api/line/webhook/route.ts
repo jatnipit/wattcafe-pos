@@ -13,7 +13,11 @@ import { hashLinkCode } from "@/src/line/link";
 import { createWebhookHandler } from "@/src/line/webhook-handler";
 import { loadMatchDictionary } from "@/src/matching/dictionary";
 import { runDailyPurge } from "@/src/orders/purge";
-import { listReceivedOrdersForLine } from "@/src/orders/received-orders";
+import {
+  listDeliveringOrdersForLine,
+  listReceivedOrdersForLine,
+} from "@/src/orders/received-orders";
+import { transitionOrder } from "@/src/orders/service";
 
 /**
  * POST /api/line/webhook
@@ -47,7 +51,18 @@ export async function POST(request: Request): Promise<Response> {
       hashLinkCode: (code) => hashLinkCode(pepper, code),
       redeemLinkCode: (input) => redeemLineLinkCode(client, input),
       reply: (input) => replyClient.reply(input),
-      loadReceivedOrders: () => listReceivedOrdersForLine(client),
+      loadOrders: (status) =>
+        status === "received"
+          ? listReceivedOrdersForLine(client)
+          : listDeliveringOrdersForLine(client),
+      transitionOrder: async (input) => {
+        await transitionOrder(
+          client,
+          input.orderId,
+          { version: input.version, status: input.status },
+          input.actor,
+        );
+      },
       appBaseUrl,
       runPurge: () => runDailyPurge(client),
       scheduleIntakeReply: (targets) => {

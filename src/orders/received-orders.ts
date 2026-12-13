@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { ReceivedOrderCard } from "@/src/line/received-orders";
+import type { OrderCard } from "@/src/line/received-orders";
 import type { PaymentStatus } from "@/src/orders/payment";
 
 type OrderRow = {
   id: string;
   order_number: string;
+  version: number;
   intake_unmatched: boolean;
 };
 
@@ -22,19 +23,20 @@ type PaymentRow = {
 };
 
 /**
- * ออเดอร์ Received ที่ยังไม่ถูกลบ เรียงเก่าสุดก่อน
+ * ออเดอร์ที่ไม่ถูกลบตามสถานะที่ขอ เรียงเก่าสุดก่อน
  *
- * คำสั่ง `รายการออเดอร์` แสดงได้สูงสุด 11 ใบและสรุปที่เหลือ
+ * คำสั่ง `รายการออเดอร์` / `รายการกำลังส่ง` แสดงได้สูงสุด 11 ใบและสรุปที่เหลือ
  * จึงไม่ต้องดึงข้อความลูกค้าหรือรายละเอียดเต็มของออเดอร์
  */
-export async function listReceivedOrdersForLine(
+async function listOrdersForLine(
   client: SupabaseClient,
-): Promise<ReceivedOrderCard[]> {
+  status: "received" | "delivering",
+): Promise<OrderCard[]> {
   const { data: orderData, error: orderError } = await client
     .from("orders")
-    .select("id, order_number, intake_unmatched")
+    .select("id, order_number, version, intake_unmatched")
     .is("deleted_at", null)
-    .eq("status", "received")
+    .eq("status", status)
     .order("created_at", { ascending: true })
     .limit(200);
 
@@ -79,9 +81,22 @@ export async function listReceivedOrdersForLine(
   return orders.map((order) => ({
     id: order.id,
     orderNumber: order.order_number,
+    version: order.version,
     total: totalByOrder.get(order.id) ?? 0,
     unmatched: order.intake_unmatched,
     paymentStatus: paymentByOrder.get(order.id) ?? "unpaid",
     items: itemsByOrder.get(order.id) ?? [],
   }));
+}
+
+export function listReceivedOrdersForLine(
+  client: SupabaseClient,
+): Promise<OrderCard[]> {
+  return listOrdersForLine(client, "received");
+}
+
+export function listDeliveringOrdersForLine(
+  client: SupabaseClient,
+): Promise<OrderCard[]> {
+  return listOrdersForLine(client, "delivering");
 }

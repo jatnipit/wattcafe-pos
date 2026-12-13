@@ -39,7 +39,8 @@ export function createTestWebhook(options: RequiredDeps & OptionalDeps) {
       displayName: null,
     }),
     reply: async () => {},
-    loadReceivedOrders: async () => [],
+    loadOrders: async () => [],
+    transitionOrder: async () => {},
     appBaseUrl: "https://test.example",
     ...options,
   });

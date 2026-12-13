@@ -11,10 +11,14 @@ import {
   type LinkRedeemResult,
 } from "@/src/line/link";
 import {
-  buildReceivedOrdersMessage,
+  buildOrdersMessage,
+  isDeliveringOrdersCommand,
   isReceivedOrdersCommand,
-  type ReceivedOrderCard,
+  type OrderCard,
 } from "@/src/line/received-orders";
+import { handleOrderPostback } from "@/src/line/order-actions";
+import type { OrderListStatus } from "@/src/line/postback";
+import { replySafely } from "@/src/line/reply-safe";
 import type { MatchDictionary } from "@/src/matching/types";
 import type {
   IntakeDeps,
@@ -53,8 +57,20 @@ export type WebhookHandlerDeps = {
     replyToken: string;
     messages: LineMessage[];
   }) => Promise<void>;
-  /** ออเดอร์ Received สำหรับคำสั่ง `รายการออเดอร์` เรียงเก่าสุดก่อน */
-  loadReceivedOrders: () => Promise<ReceivedOrderCard[]>;
+  /** ออเดอร์ตามแท็บที่ขอ เรียงเก่าสุดก่อน (Received หรือ Delivering) */
+  loadOrders: (status: OrderListStatus) => Promise<OrderCard[]>;
+  /**
+   * เปลี่ยนสถานะจากปุ่มบนการ์ด
+   *
+   * ปล่อย error ของ order service ออกมาเพื่อให้ผู้จัดการ postback แปลงเป็น
+   * ข้อความ "สถานะเปลี่ยนแล้ว" แทนการตอบ error เงียบ
+   */
+  transitionOrder: (input: {
+    orderId: string;
+    version: number;
+    status: "delivering" | "delivered";
+    actor: { id: string; role: string };
+  }) => Promise<void>;
   /** URL ฐานของเว็บ ใช้ทำลิงก์แก้ไข/เปิดกระดานใน Flex */
   appBaseUrl: string;
   /**
@@ -86,33 +102,15 @@ export type WebhookSummary = {
   linked: number;
   /** คำสั่งผูกที่ถูกปฏิเสธ (รหัสผิด/หมดอายุ/ชนกัน/จำกัดครั้ง) */
   linkFailed: number;
-  /** จำนวนคำสั่ง `รายการออเดอร์` ที่ตอบกลับแล้ว */
+  /** จำนวนคำสั่งดูลิสต์ออเดอร์ (Received/กำลังส่ง) ที่ตอบกลับแล้ว */
   listed: number;
-  /** postback จากผู้ผูก (ปุ่มจริงจะทำงานใน ticket 10/11) */
+  /** postback จากผู้ผูก */
   postback: number;
+  /** postback ที่เปลี่ยนสถานะสำเร็จ */
+  actioned: number;
+  /** postback ที่เจอการ์ดเก่า/version ไม่ตรง */
+  stale: number;
 };
-
-/**
- * ตอบกลับด้วย reply token โดยไม่ทำให้ webhook ล้มเมื่อ token ใช้ไม่ได้
- *
- * ห้ามเปลี่ยนไป push แทน (ADR-0009)
- */
-async function replySafely(
-  deps: WebhookHandlerDeps,
-  label: string,
-  replyToken: string | undefined,
-  messages: LineMessage[],
-): Promise<void> {
-  if (!replyToken) return;
-
-  try {
-    await deps.reply({ replyToken, messages });
-  } catch (error) {
-    if (process.env.NODE_ENV !== "test") {
-      console.error(label, error);
-    }
-  }
-}
 
 /**
  * สร้าง handler ของ POST /api/line/webhook
@@ -159,6 +157,8 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       linkFailed: 0,
       listed: 0,
       postback: 0,
+      actioned: 0,
+      stale: 0,
     };
 
     try {
@@ -188,8 +188,6 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
           }
 
           if (event.type === "postback") {
-            // ยังไม่มี action ของปุ่มจนถึง ticket 10/11: นับเฉพาะผู้ผูก
-            // เพื่อให้ตัวจำลองยืนยันได้ว่า event ผ่าน gate เดียวกับของจริง
             const staff = await deps.findLinkedStaff(senderLineUserId);
             if (!staff) {
               summary.ignored += 1;
@@ -197,6 +195,24 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
             }
 
             summary.postback += 1;
+
+            const outcome = await handleOrderPostback(
+              {
+                data: event.postback?.data,
+                staff,
+                replyToken: event.replyToken,
+              },
+              {
+                reply: deps.reply,
+                loadOrders: deps.loadOrders,
+                transitionOrder: deps.transitionOrder,
+                appBaseUrl: deps.appBaseUrl,
+              },
+            );
+
+            if (outcome === "applied") summary.actioned += 1;
+            if (outcome === "stale") summary.stale += 1;
+
             continue;
           }
 
@@ -233,7 +249,7 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
 
             // คำสั่งผูกต้องไม่กลายเป็นออเดอร์ ไม่ว่าจะสำเร็จหรือไม่
             await replySafely(
-              deps,
+              deps.reply,
               "line link reply failed",
               event.replyToken,
               [{ type: "text", text: linkReplyText(result) }],
@@ -249,21 +265,28 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
             continue;
           }
 
-          if (isReceivedOrdersCommand(body)) {
+          const listStatus = isReceivedOrdersCommand(body)
+            ? "received"
+            : isDeliveringOrdersCommand(body)
+              ? "delivering"
+              : null;
+
+          if (listStatus) {
             // คำสั่งต้องไม่ถูกบันทึกเป็นข้อความหรือสร้างออเดอร์
-            const orders = await deps.loadReceivedOrders();
+            const orders = await deps.loadOrders(listStatus);
             summary.listed += 1;
 
+            const message = buildOrdersMessage({
+              orders,
+              appBaseUrl: deps.appBaseUrl,
+              status: listStatus,
+            });
+
             await replySafely(
-              deps,
-              "line received orders reply failed",
+              deps.reply,
+              "line orders reply failed",
               event.replyToken,
-              [
-                buildReceivedOrdersMessage({
-                  orders,
-                  appBaseUrl: deps.appBaseUrl,
-                }),
-              ],
+              [message],
             );
 
             continue;

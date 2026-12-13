@@ -42,6 +42,8 @@ const AUTO_REPLY_POLL_MS = 500;
 const LINK_HASH_DOMAIN = "watt-cafe-line-link:v1:";
 /** ต้องตรงกับ RECEIVED_ORDERS_COMMAND ใน src/line/received-orders.ts */
 const RECEIVED_ORDERS_COMMAND = "รายการออเดอร์";
+/** ต้องตรงกับ DELIVERING_ORDERS_COMMAND ใน src/line/received-orders.ts */
+const DELIVERING_ORDERS_COMMAND = "รายการกำลังส่ง";
 const LINK_COMMAND_PATTERN = /^ผูก\s+(\d{6})$/u;
 
 /** เมนูค่าเริ่มต้นที่ชื่อคาบเกี่ยวกัน ใช้ prefix ทดสอบเพื่อลบได้ปลอดภัย */
@@ -319,8 +321,10 @@ function printHelp() {
 ตัวอย่าง:
   npm run dev:line-sim -- --link staff@example.com
   npm run dev:line-sim -- --as staff@example.com --text "โกโก้ปั่น 2 แก้ว"
+  npm run dev:line-sim -- --as staff@example.com --text "รายการกำลังส่ง"
+  npm run dev:line-sim -- --as staff@example.com --postback "action=list-delivering"
   npm run dev:line-sim -- --link staff@example.com --burst --assert-no-push
-  npm run dev:line-sim -- --as staff@example.com --postback "action=deliver&orderId=...&version=1"
+  npm run dev:line-sim -- --as staff@example.com --postback "action=deliver&orderId=<uuid>&version=<n>"
   npm run dev:line-sim -- --cleanup-only
 `);
 }
@@ -782,7 +786,12 @@ function sleep(ms) {
 
 function classifyText(text) {
   const trimmed = text.trim();
-  if (trimmed === RECEIVED_ORDERS_COMMAND) return "listed";
+  if (
+    trimmed === RECEIVED_ORDERS_COMMAND ||
+    trimmed === DELIVERING_ORDERS_COMMAND
+  ) {
+    return "listed";
+  }
   if (LINK_COMMAND_PATTERN.test(trimmed)) return "link";
   return "recorded";
 }
@@ -797,6 +806,8 @@ function emptySummary() {
     linkFailed: 0,
     listed: 0,
     postback: 0,
+    actioned: 0,
+    stale: 0,
   };
 }
 
@@ -810,7 +821,8 @@ function printSummary(summary, label) {
   console.log(
     `${label}: received=${summary.received} recorded=${summary.recorded} ` +
       `duplicate=${summary.duplicate} ignored=${summary.ignored} ` +
-      `listed=${summary.listed} postback=${summary.postback}`,
+      `listed=${summary.listed} postback=${summary.postback} ` +
+      `actioned=${summary.actioned} stale=${summary.stale}`,
   );
 }
 
@@ -1317,7 +1329,9 @@ async function main() {
     }
   }
 
-  const baseReplies = expected.listed + (linkedNow ? 1 : 0);
+  // ทุก postback จากผู้ผูกได้ reply กลับ (ลิสต์/ยืนยัน/แจ้งการ์ดเก่า) ในคำขอเดิม
+  const baseReplies =
+    expected.listed + (linkedNow ? 1 : 0) + postbacks.length;
   let autoReplies = 0;
   let verifyOutbound = false;
   let expectBurstReply = false;

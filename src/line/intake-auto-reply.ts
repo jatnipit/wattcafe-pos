@@ -1,7 +1,7 @@
 import type { LineMessage, LineReplyInput } from "@/src/line/client";
 import {
   buildReceivedOrdersMessage,
-  type ReceivedOrderCard,
+  type OrderCard,
 } from "@/src/line/received-orders";
 import type { FinalizeIntakeResult } from "@/src/messages/intake";
 
@@ -27,7 +27,7 @@ export type IntakeAutoReplyDeps = {
   finalizeIntake: (orderId: string) => Promise<FinalizeIntakeResult>;
   /** จองสิทธิ์ตอบหนึ่งครั้งต่อใบ คืน false ถ้ามี job อื่นตอบไปแล้ว */
   claimIntakeReply: (orderId: string) => Promise<boolean>;
-  loadReceivedOrders: () => Promise<ReceivedOrderCard[]>;
+  loadReceivedOrders: () => Promise<OrderCard[]>;
   reply: (input: LineReplyInput) => Promise<void>;
   appBaseUrl: string;
   /** ใช้ในเทสต์หรือเก็บ log แทน console.error ได้ */
