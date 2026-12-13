@@ -306,47 +306,42 @@ LINE_LINK_CODE_PEPPER      =
 
 > เมื่อเลิกใช้ ให้ลบ `LINE_API_BASE_URL` ออกจาก `.env.local` หรือเว้นว่าง แล้ว restart dev server — **ห้ามตั้งค่านี้ใน `.env.hosted`** เพราะ production ต้องยิง `https://api.line.me` จริง (โค้ดยอมรับเฉพาะ host localhost/127.0.0.1/[::1])
 
-### 7.2 Rich Menu 3 ปุ่ม
+### 7.2 Rich Menu 3 ปุ่ม (ทำด้วยมือ)
 
 **ปลดล็อก:** ticket 12
-**ไฟล์:** `scripts/setup-rich-menu.ts` + รูป `scripts/assets/rich-menu.png`
+**หน้าเว็บ:** https://manager.line.biz/ → เลือก OA ของร้าน → **Rich menu**
 
-สคริปต์ติดตั้ง Rich Menu ถาวรในแชต OA มี 3 ปุ่ม: **ออเดอร์ใหม่** (`list-received`), **กำลังส่ง** (`list-delivering`) และ **เปิดกระดาน** (เปิดเบราว์เซอร์นอก LINE) โดยใช้ token ของ channel นี้เองและไม่พิมพ์ secret
+สร้าง Rich Menu ถาวรในแชต OA มี 3 ปุ่ม: **ออเดอร์ใหม่**, **กำลังส่ง** และ **เปิดกระดาน** โดยไม่ต้องใช้สคริปต์หรือ token ในเครื่อง
 
-ต้องมีค่าเหล่านี้ (จากข้อ 7 และ 8.2):
+**เตรียมก่อนเริ่ม:**
 
-```
-LINE_CHANNEL_ACCESS_TOKEN = <token ของ channel>
-APP_BASE_URL              = https://<worker>
-```
+- รูป `docs/assets/rich-menu.png` (2500×843 PNG, 40 KB) ที่ commit ไว้ — อัปโหลดไฟล์นี้ได้เลย
+- URL กระดานจากข้อ 8.3: `https://<worker>` (ค่าจริงเขียนไว้ท้ายข้อ 8.3 แล้ว)
+- ค่า postback สองตัว (พิมพ์ตามเป๊ะ): `action=list-received` และ `action=list-delivering`
 
-> สคริปต์รันด้วย Node 22.18 ขึ้นไป (repo นี้ใช้ v26) เพราะรันไฟล์ `.ts` ด้วย type stripping ของ Node โดยตรง
+**ขั้นตอน:**
 
-- [ ] ตรวจรูปและ config ก่อน โดยไม่เรียก LINE (ไม่ต้องมี token; ถ้ายังไม่มี `APP_BASE_URL` ให้ใส่ `--base-url` หรือปล่อยว่างเพื่อดูโครงสร้างด้วย `https://example.invalid`):
-
-  ```powershell
-  npm run line:rich-menu -- --dry-run
-  ```
-
-  ต้องเห็นขนาดรูป `2500×843`, ชื่อ `Watt Cafe Staff` และ 3 areas
-
-- [ ] ติดตั้งจริงด้วย token จาก `.env.hosted` (หรือ `.env.local` ถ้าเก็บ token ไว้ที่นั่น):
-
-  ```powershell
-  node --env-file-if-exists=.env.hosted scripts/setup-rich-menu.ts
-  ```
-
-  หรือใช้ `npm run line:rich-menu` เมื่อ token อยู่ใน `.env.local`
-
-- [ ] เปิดแชต OA บนมือถือ ต้องเห็นเมนู 3 ปุ่มทันที (ถ้าไม่เห็น ให้ปิด/เปิดแชตหรือรอสักครู่)
+- [ ] เปิด https://manager.line.biz/ → เลือก OA ร้าน → เมนู **Rich menu** (ถ้าไม่เห็น ให้ดูใน LINE Developers Console → channel → Messaging API → Rich menu)
+- [ ] กด **Create rich menu**
+- [ ] ตั้งชื่อ `Watt Cafe Staff` และ Chat bar text `เมนูร้าน`
+- [ ] เลือกขนาด **Compact 2500×843** ให้ตรงกับรูป (ถ้าใช้รูป Large 2500×1686 ต้องใช้รูปขนาดนั้นจริง — ห้ามยืดรูป)
+- [ ] อัปโหลด `docs/assets/rich-menu.png`
+- [ ] แบ่งพื้นที่เป็น 3 ช่องเท่า ๆ กัน (ใช้เทมเพลต 3 คอลัมน์ หรือกำหนดพื้นที่เองให้เต็มความกว้าง) แล้วตั้ง action:
+  - ช่องซ้าย **ออเดอร์ใหม่** → ชนิด **Postback** → data: `action=list-received`
+  - ช่องกลาง **กำลังส่ง** → ชนิด **Postback** → data: `action=list-delivering`
+  - ช่องขวา **เปิดกระดาน** → ชนิด **URL** → `https://<worker>/?openExternalBrowser=1`
+  - ไม่ต้องใส่ display text และห้ามใช้ action ชนิดข้อความ
+- [ ] กด **Save** แล้วกด **Set as default** (หรือ "Display in chat") ให้เมนูแสดงกับทุกคน
+- [ ] เปิดแชต OA บนมือถือ ต้องเห็นเมนู 3 ปุ่ม (ถ้าไม่เห็น ให้ปิด/เปิดแชตหรือรอสักครู่)
 - [ ] กด **ออเดอร์ใหม่** → ได้ Flex รายการ Received; **กำลังส่ง** → ได้ Flex รายการ Delivering; **เปิดกระดาน** → เปิดเบราว์เซอร์นอก LINE
 - [ ] บน **LINE for PC** ที่ไม่แสดง Rich Menu ให้พิมพ์ `รายการออเดอร์` หรือ `รายการกำลังส่ง` แทน
 
-**รันซ้ำได้โดยไม่สร้างขยะ:** สคริปต์จะ list เมนูเดิม → สร้างเมนูใหม่ → อัปโหลดรูป → ตั้งเป็น default → ลบเมนูชื่อ `Watt Cafe Staff` ของรอบก่อน (ลบทุกอันที่ใช้ชื่อนี้ รวมเมนูที่สร้างด้วยมือ) ถ้าอัปโหลดหรือตั้ง default ล้ม จะลบเมนูใหม่ทิ้งก่อนรายงาน error; ถ้าลบของเก่าล้ม จะเตือนแต่ยังถือว่าเมนูใหม่พร้อมใช้ อย่ารันสคริปต์สองตัวพร้อมกันเพราะอาจเหลือเมนูชื่อซ้ำ (รอบถัดไปจะเก็บกวาดให้)
+**เปลี่ยนรูปหรือแก้ปุ่มภายหลัง:** แก้ที่ Rich menu เดียวกันใน OA Manager (แก้รูป/พื้นที่/action) แล้ว Save ใหม่ ไม่ต้องสร้างเมนูซ้ำ — ถ้าสร้างเมนูชื่อซ้ำหลายอัน ให้ลบอันเก่าทิ้งแล้วตั้งอันใหม่เป็น default
 
-**เปลี่ยนรูป:** แทน `scripts/assets/rich-menu.png` ด้วย PNG/JPEG กว้าง 800–2500 px สูง 250–1686 px อัตราส่วนกว้าง/สูง ≥1.45 และ ≤1MB (ตัวอักษรไทยต้องอ่านง่าย) แล้วรันสคริปต์ซ้ำ หรือใช้ `--image <path>` และกำหนด `--base-url <url>` แทน `APP_BASE_URL` ได้
+**ข้อจำกัดของรูป (ถ้าออกแบบเอง):** PNG/JPEG กว้าง 800–2500 px สูง 250–1686 px อัตราส่วนกว้าง/สูง ≥1.45 และ ≤1MB ตัวอักษรไทยต้องอ่านง่าย
 
-> Rich Menu ไม่แสดงบน LINE for PC ทุกเวอร์ชัน — คำสั่งข้อความจึงยังต้องใช้ได้เสมอ (ticket 12 AC) ห้าม commit token หรือพิมพ์ค่าลงแชต
+> Rich Menu ไม่แสดงบน LINE for PC ทุกเวอร์ชัน — คำสั่งข้อความจึงยังต้องใช้ได้เสมอ (ticket 12 AC)
+> ไม่มีปุ่มยกเลิกบน LINE (ticket 11 = wontfix) และระบบไม่มีการ push ถึงใคร (ADR-0009)
 
 ---
 

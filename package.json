@@ -2,9 +2,6 @@
   "name": "watt-cafe-pos",
   "version": "0.1.0",
   "private": true,
-  "engines": {
-    "node": ">=22.18"
-  },
   "scripts": {
     "dev": "next dev",
     "dev:line-sim": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev/line-sim.mjs",
@@ -17,7 +14,6 @@
     "db:reset": "supabase db reset --local && npm run db:seed:dev-users -- --optional",
     "db:seed:dev-users": "node --env-file-if-exists=.env.local scripts/dev/seed-dev-users.mjs",
     "auth:grant-super-admin": "node --env-file-if-exists=.env.local scripts/grant-super-admin.mjs",
-    "line:rich-menu": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/setup-rich-menu.ts",
     "purge:dry-run": "node --env-file-if-exists=.env.local scripts/purge-dry-run.mjs",
     "test": "node scripts/run-tests.mjs",
     "test:watch": "vitest",

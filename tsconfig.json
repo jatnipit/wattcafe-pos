@@ -9,8 +9,6 @@
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
-    // scripts/setup-rich-menu.ts รันด้วย Node ตรง ๆ จึง import ไฟล์ .ts พร้อมนามสกุล
-    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
