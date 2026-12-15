@@ -3,8 +3,7 @@ import {
   buildOrderTransitionData,
   type OrderListStatus,
 } from "@/src/line/postback";
-import { formatMoney, paymentStatusLabels } from "@/src/orders/format";
-import type { PaymentStatus } from "@/src/orders/payment";
+import { formatClockTime, formatMoney } from "@/src/orders/format";
 
 /** คำสั่งดูรายการออเดอร์ ต้องตรงทั้งข้อความหลัง trim เท่านั้น */
 export const RECEIVED_ORDERS_COMMAND = "รายการออเดอร์";
@@ -12,20 +11,29 @@ export const RECEIVED_ORDERS_COMMAND = "รายการออเดอร์"
 /** คำสั่งดูออเดอร์ที่กำลังส่ง ใช้บน LINE for PC ที่ไม่แสดง Rich Menu */
 export const DELIVERING_ORDERS_COMMAND = "รายการกำลังส่ง";
 
-/** แสดงการ์ดออเดอร์ได้สูงสุด 11 ใบ แล้วสรุปที่เหลือในบับเบิลที่ 12 */
-export const MAX_RECEIVED_CARDS = 11;
+/**
+ * จำนวนบับเบิลสูงสุดต่อ carousel
+ *
+ * บับเบิล oversized หนึ่งใบกินเกือบเต็มจอ จึงแสดงได้ไม่เกินห้าใบ: ถ้าออเดอร์
+ * มีไม่เกินห้าใบแสดงครบ ถ้ามากกว่านั้นเหลือสี่ใบพร้อมบับเบิลสรุป "อีก N ใบ"
+ * แทนการปัดผ่านสิบเอ็ดจอ
+ */
+export const MAX_ORDER_LIST_BUBBLES = 5;
 
-const MAX_MENU_LINES = 3;
-const MAX_ITEM_NAME_LENGTH = 40;
+/** จำนวนการ์ดเมื่อต้องเผื่อที่ให้บับเบิลสรุป (บับเบิลสุดท้ายเป็นของสรุป) */
+const MAX_CARDS_WITH_SUMMARY = MAX_ORDER_LIST_BUBBLES - 1;
+
+const MAX_MESSAGE_CHARS = 150;
+const MAX_MESSAGE_LINES = 4;
 const MAX_ORDER_NUMBER_LENGTH = 40;
 const MAX_ALT_TEXT_LENGTH = 1_500;
 
 /** ให้ LINE เปิดลิงก์นอก in-app browser (ค่าเฉพาะของ LINE) */
 const EXTERNAL_BROWSER_QUERY = "openExternalBrowser=1";
 
-export type ReceivedOrderItem = {
-  name: string;
-  quantity: number;
+/** ข้อความดิบที่ลูกค้าส่งเข้ามา ตามลำดับเวลาที่ส่ง */
+export type CustomerMessage = {
+  body: string;
 };
 
 export type OrderCard = {
@@ -35,9 +43,12 @@ export type OrderCard = {
   version: number;
   /** ยอดรวมหน่วยสตางค์ */
   total: number;
+  /** เวลารับออเดอร์ (ISO) ใช้แสดง "รับ HH:mm น." */
+  createdAt: string;
   unmatched: boolean;
-  paymentStatus: PaymentStatus;
-  items: ReceivedOrderItem[];
+  /** จำนวนรายการที่จับได้จริง (ไม่นับแถว fallback) */
+  itemCount: number;
+  messages: CustomerMessage[];
 };
 
 export function isReceivedOrdersCommand(text: string): boolean {
@@ -56,11 +67,14 @@ type FlexText = {
   color?: string;
   wrap?: boolean;
   margin?: string;
+  maxLines?: number;
+  flex?: number;
+  align?: string;
 };
 
 type FlexBox = {
   type: "box";
-  layout: "vertical";
+  layout: "vertical" | "horizontal";
   spacing?: string;
   margin?: string;
   contents: Record<string, unknown>[];
@@ -74,50 +88,125 @@ type FlexBubble = {
   footer?: FlexBox;
 };
 
-function truncate(value: string, max: number): string {
-  const trimmed = value.trim();
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, max - 1)}…`;
+/**
+ * ตัดข้อความตาม grapheme ไม่ใช่ code unit
+ *
+ * `slice` ธรรมดาตัดกลาง surrogate pair (อีโมจิ) และกลางสระ/วรรณยุกต์ไทย
+ * ทำให้การ์ดแสดงตัวอักษรแตกครึ่งหน้า `…` — Segmenter กันทั้งสองกรณี
+ * ส่วน runtime ที่ไม่มี Intl.Segmenter ถอยไปตัดตาม code point (กันอีโมจิแตก
+ * แต่สระ/วรรณยุกต์อาจแยกได้)
+ */
+const graphemeSegmenter =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("th", { granularity: "grapheme" })
+    : null;
+
+function graphemesOf(value: string): string[] {
+  if (!graphemeSegmenter) return Array.from(value);
+
+  return Array.from(
+    graphemeSegmenter.segment(value),
+    (segment) => segment.segment,
+  );
 }
 
-function menuLines(items: ReceivedOrderItem[]): string[] {
-  if (items.length === 0) return ["ยังไม่มีรายการ"];
+function truncate(value: string, max: number): string {
+  const trimmed = value.trim();
+  const graphemes = graphemesOf(trimmed);
 
-  const toLine = (item: ReceivedOrderItem) =>
-    `${truncate(item.name, MAX_ITEM_NAME_LENGTH)} ×${item.quantity}`;
+  if (graphemes.length <= max) return trimmed;
 
-  if (items.length <= MAX_MENU_LINES) {
-    return items.map(toLine);
+  return `${graphemes.slice(0, max - 1).join("")}…`;
+}
+
+/**
+ * ข้อความลูกค้าหลายข้อความต่อกันเป็นก้อนเดียว
+ *
+ * `maxLines` ตัดแค่ตอนแสดง ไม่ได้ลดขนาด payload จึงต้องตัดที่ฝั่งเซิร์ฟเวอร์
+ * ด้วย ไม่งั้นใบที่มีเจ็ดข้อความยาวจะดัน carousel ให้ชนเพดาน 50 KB
+ */
+function customerText(order: OrderCard): string {
+  if (order.messages.length === 0) return "";
+
+  return truncate(
+    order.messages.map((message) => message.body.trim()).join("\n"),
+    MAX_MESSAGE_CHARS,
+  );
+}
+
+function messageBlock(order: OrderCard): FlexText {
+  const text = customerText(order);
+
+  if (text.length === 0) {
+    return {
+      type: "text",
+      text: "ไม่มีข้อความจากลูกค้า",
+      size: "md",
+      color: "#6B7280",
+      wrap: true,
+    };
   }
 
-  const shown = items.slice(0, MAX_MENU_LINES - 1).map(toLine);
-  return [...shown, `และอีก ${items.length - (MAX_MENU_LINES - 1)} รายการ`];
+  return {
+    type: "text",
+    text,
+    size: "lg",
+    wrap: true,
+    maxLines: MAX_MESSAGE_LINES,
+  };
 }
 
 function badges(order: OrderCard): FlexText[] {
-  const list: FlexText[] = [];
+  if (!order.unmatched) return [];
 
-  if (order.unmatched) {
-    list.push({
+  return [
+    {
       type: "text",
       text: "จับเมนูไม่ได้",
       size: "xs",
       weight: "bold",
       color: "#B45309",
-    });
-  }
+    },
+  ];
+}
 
-  if (order.paymentStatus === "unpaid") {
-    list.push({
-      type: "text",
-      text: paymentStatusLabels.unpaid,
-      size: "xs",
-      weight: "bold",
-      color: "#B91C1C",
-    });
-  }
+function receivedAt(order: OrderCard): FlexText {
+  return {
+    type: "text",
+    text: `รับ ${formatClockTime(order.createdAt)} น.`,
+    size: "xs",
+    color: "#6B7280",
+  };
+}
 
-  return list;
+/** แถวยอดรวม: จำนวนรายการชิดซ้าย ยอดเงินชิดขวา */
+function totalRow(order: OrderCard): FlexBox {
+  const itemCount =
+    order.itemCount === 0
+      ? "ยังไม่มีรายการที่จับได้"
+      : `${order.itemCount} รายการ`;
+
+  return {
+    type: "box",
+    layout: "horizontal",
+    margin: "md",
+    contents: [
+      {
+        type: "text",
+        text: itemCount,
+        size: "sm",
+        color: "#6B7280",
+        flex: 0,
+      } satisfies FlexText,
+      {
+        type: "text",
+        text: formatMoney(order.total),
+        size: "md",
+        weight: "bold",
+        align: "end",
+      } satisfies FlexText,
+    ],
+  };
 }
 
 /** ปุ่ม postback ของแถวนี้ อ่านกลับด้วย parseOrderPostback ฝั่ง handler */
@@ -199,7 +288,7 @@ function orderBubble(
 ): FlexBubble {
   return {
     type: "bubble",
-    size: "kilo",
+    size: "mega",
     header: {
       type: "box",
       layout: "vertical",
@@ -213,29 +302,14 @@ function orderBubble(
           wrap: true,
         },
         ...badges(order),
+        receivedAt(order),
       ],
     },
     body: {
       type: "box",
       layout: "vertical",
-      spacing: "sm",
-      contents: [
-        ...menuLines(order.items).map(
-          (line): FlexText => ({
-            type: "text",
-            text: line,
-            size: "sm",
-            wrap: true,
-          }),
-        ),
-        {
-          type: "text",
-          text: `รวม ${formatMoney(order.total)}`,
-          size: "md",
-          weight: "bold",
-          margin: "md",
-        },
-      ],
+      spacing: "md",
+      contents: [messageBlock(order), totalRow(order)],
     },
     footer: orderFooter(order, baseUrl, status),
   };
@@ -251,6 +325,7 @@ function emptyBubble(baseUrl: string, status: OrderListStatus): FlexBubble {
 
   return {
     type: "bubble",
+    size: "mega",
     body: {
       type: "box",
       layout: "vertical",
@@ -283,6 +358,7 @@ function moreBubble(
 ): FlexBubble {
   return {
     type: "bubble",
+    size: "mega",
     body: {
       type: "box",
       layout: "vertical",
@@ -327,7 +403,10 @@ export function buildOrdersMessage(input: {
   status: OrderListStatus;
 }): LineFlexMessage {
   const baseUrl = input.appBaseUrl.replace(/\/+$/, "");
-  const cards = input.orders.slice(0, MAX_RECEIVED_CARDS);
+  const cards =
+    input.orders.length <= MAX_ORDER_LIST_BUBBLES
+      ? input.orders
+      : input.orders.slice(0, MAX_CARDS_WITH_SUMMARY);
   const remaining = input.orders.length - cards.length;
 
   const bubbles: FlexBubble[] =
@@ -353,9 +432,10 @@ export function buildOrdersMessage(input: {
 /**
  * สร้าง Flex message ของออเดอร์ Received เรียงตามลำดับที่ผู้เรียกส่งมา
  *
- * ไม่มีชื่อลูกค้าในบับเบิล การ์ดจึงเหลือเลขที่ ป้าย เมนู ยอดรวม ปุ่มพร้อมส่ง
- * และปุ่มแก้ไข บับเบิลเดียวใช้ `bubble` ตรง ๆ เพราะ carousel ของ LINE ต้องมี
- * อย่างน้อย 2 บับเบิล
+ * การ์ดแสดงข้อความลูกค้าต่อกัน (ตัดที่ ~150 ตัวอักษร) แทนรายการเมนู เพราะ Staff
+ * อ่านคำสั่งซื้อจริงพร้อมบริบทที่ matcher ไม่เก็บ (ความหวาน น้ำแข็ง หมายเหตุ) —
+ * จำนวนรายการกับยอดรวมยังอยู่เพื่อบอกว่าระบบจับได้กี่อย่าง ส่วนสถานะการชำระเงิน
+ * ดูบนกระดานเว็บเท่านั้น
  */
 export function buildReceivedOrdersMessage(input: {
   orders: OrderCard[];

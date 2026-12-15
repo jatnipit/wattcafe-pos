@@ -25,6 +25,6 @@
     "run_worker_first": ["/*", "!/_next/static/*", "!/*/_next/static/*"],
   },
   "vars": {
-    "APP_BASE_URL": "https://wattcafe-pos.jatnitip-k.workers.dev",
+    "APP_BASE_URL": "https://wattcafe-pos.jatnipit-k.workers.dev",
   },
 }

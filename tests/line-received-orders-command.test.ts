@@ -240,7 +240,6 @@ describe("คำสั่ง รายการออเดอร์", () => {
     );
 
     expect(text).toContain("จับเมนูไม่ได้");
-    expect(text).toContain("ยังไม่ชำระ");
 
     const [counts] = await sql<{ orders: number; messages: number }[]>`
       select
@@ -265,7 +264,7 @@ describe("คำสั่ง รายการออเดอร์", () => {
     );
   });
 
-  it("เกิน 11 ใบได้ 12 บับเบิลและสรุปจำนวนที่เหลือ", async () => {
+  it("เกิน 4 ใบได้ 5 บับเบิลและสรุปจำนวนที่เหลือ", async () => {
     await seedLinkedStaff();
 
     for (let index = 1; index <= 13; index += 1) {
@@ -281,8 +280,19 @@ describe("คำสั่ง รายการออเดอร์", () => {
     const message = flexMessage(replies[0].messages);
     const contents = message.contents as unknown as FlexContents;
 
-    expect(contents.contents ?? []).toHaveLength(12);
-    expect(bubbleTexts(message)).toContain("อีก 2 ใบ");
+    expect(contents.contents ?? []).toHaveLength(5);
+    expect(bubbleTexts(message)).toContain("อีก 9 ใบ");
+  });
+
+  it("การ์ดแสดงข้อความลูกค้าเต็มที่ส่งเข้ามาจริง", async () => {
+    await seedLinkedStaff();
+    await send("ชาไทย 1 แก้ว หวานน้อย", replyRecorder().reply);
+
+    const { replies, reply } = replyRecorder();
+    await send("รายการออเดอร์", reply);
+
+    const message = flexMessage(replies[0].messages);
+    expect(bubbleTexts(message)).toContain("ชาไทย 1 แก้ว หวานน้อย");
   });
 
   it("ข้อความที่มีคำสั่งปนอยู่ถูกสร้างเป็นออเดอร์ตามปกติ", async () => {

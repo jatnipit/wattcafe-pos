@@ -1,32 +1,36 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { OrderCard } from "@/src/line/received-orders";
-import type { PaymentStatus } from "@/src/orders/payment";
+import {
+  MAX_ORDER_LIST_BUBBLES,
+  type CustomerMessage,
+  type OrderCard,
+} from "@/src/line/received-orders";
 
 type OrderRow = {
   id: string;
   order_number: string;
   version: number;
   intake_unmatched: boolean;
+  created_at: string;
 };
 
 type ItemRow = {
   order_id: string;
-  name: string;
-  quantity: number;
   line_total: number | null;
+  intake_fallback: boolean;
 };
 
-type PaymentRow = {
-  order_id: string;
-  status: string;
+type MessageRow = CustomerMessage & {
+  order_id: string | null;
 };
 
 /**
  * ออเดอร์ที่ไม่ถูกลบตามสถานะที่ขอ เรียงเก่าสุดก่อน
  *
- * คำสั่ง `รายการออเดอร์` / `รายการกำลังส่ง` แสดงได้สูงสุด 11 ใบและสรุปที่เหลือ
- * จึงไม่ต้องดึงข้อความลูกค้าหรือรายละเอียดเต็มของออเดอร์
+ * คำสั่ง `รายการออเดอร์` / `รายการกำลังส่ง` แสดงได้ไม่เกิน 5 บับเบิล (ออเดอร์
+ * ไม่เกิน 5 ใบแสดงครบ เกินนั้น 4 ใบพร้อมบับเบิลสรุป) การ์ดจึงพกข้อความลูกค้า
+ * แทนรายละเอียดรายการ ส่วนสถานะการชำระเงินดูบนกระดานเว็บเท่านั้น จึงไม่ต้อง
+ * ดึงตาราง payment ในเส้นทางนี้
  */
 async function listOrdersForLine(
   client: SupabaseClient,
@@ -34,7 +38,7 @@ async function listOrdersForLine(
 ): Promise<OrderCard[]> {
   const { data: orderData, error: orderError } = await client
     .from("orders")
-    .select("id, order_number, version, intake_unmatched")
+    .select("id, order_number, version, intake_unmatched, created_at")
     .is("deleted_at", null)
     .eq("status", status)
     .order("created_at", { ascending: true })
@@ -45,27 +49,37 @@ async function listOrdersForLine(
   const orders = (orderData ?? []) as unknown as OrderRow[];
   if (orders.length === 0) return [];
 
-  const orderIds = orders.map((order) => order.id);
+  // การ์ดแสดงได้ไม่เกินห้าใบ ส่วนที่เหลือมีบทบาทแค่ทำให้รู้จำนวน "อีก N ใบ"
+  // จึงดึงรายการและข้อความเฉพาะใบที่จะถูกวาดจริง ไม่ใช่ทั้ง 200 ใบ
+  const renderedOrders = orders.slice(0, MAX_ORDER_LIST_BUBBLES);
+  const orderIds = renderedOrders.map((order) => order.id);
 
-  const [itemsResult, paymentResult] = await Promise.all([
+  const [itemsResult, messagesResult] = await Promise.all([
     client
       .from("order_items")
-      .select("order_id, name, quantity, line_total")
+      .select("order_id, line_total, intake_fallback")
+      .in("order_id", orderIds),
+    client
+      .from("messages")
+      .select("order_id, body")
       .in("order_id", orderIds)
-      .order("created_at", { ascending: true }),
-    client.from("payment").select("order_id, status").in("order_id", orderIds),
+      .order("sent_at", { ascending: true }),
   ]);
 
   if (itemsResult.error) throw itemsResult.error;
-  if (paymentResult.error) throw paymentResult.error;
+  if (messagesResult.error) throw messagesResult.error;
 
-  const itemsByOrder = new Map<string, { name: string; quantity: number }[]>();
+  const itemCountByOrder = new Map<string, number>();
   const totalByOrder = new Map<string, number>();
 
   for (const item of (itemsResult.data ?? []) as unknown as ItemRow[]) {
-    const list = itemsByOrder.get(item.order_id) ?? [];
-    list.push({ name: item.name, quantity: item.quantity });
-    itemsByOrder.set(item.order_id, list);
+    // แถว fallback คือรายการที่ระบบเดาจากข้อความต้นฉบับ ไม่ใช่เมนูที่จับได้
+    if (!item.intake_fallback) {
+      itemCountByOrder.set(
+        item.order_id,
+        (itemCountByOrder.get(item.order_id) ?? 0) + 1,
+      );
+    }
 
     totalByOrder.set(
       item.order_id,
@@ -73,9 +87,13 @@ async function listOrdersForLine(
     );
   }
 
-  const paymentByOrder = new Map<string, PaymentStatus>();
-  for (const payment of (paymentResult.data ?? []) as unknown as PaymentRow[]) {
-    paymentByOrder.set(payment.order_id, payment.status as PaymentStatus);
+  const messagesByOrder = new Map<string, CustomerMessage[]>();
+  for (const message of (messagesResult.data ?? []) as unknown as MessageRow[]) {
+    if (!message.order_id) continue;
+
+    const list = messagesByOrder.get(message.order_id) ?? [];
+    list.push({ body: message.body });
+    messagesByOrder.set(message.order_id, list);
   }
 
   return orders.map((order) => ({
@@ -83,9 +101,10 @@ async function listOrdersForLine(
     orderNumber: order.order_number,
     version: order.version,
     total: totalByOrder.get(order.id) ?? 0,
+    createdAt: order.created_at,
     unmatched: order.intake_unmatched,
-    paymentStatus: paymentByOrder.get(order.id) ?? "unpaid",
-    items: itemsByOrder.get(order.id) ?? [],
+    itemCount: itemCountByOrder.get(order.id) ?? 0,
+    messages: messagesByOrder.get(order.id) ?? [],
   }));
 }
 

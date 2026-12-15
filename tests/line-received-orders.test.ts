@@ -4,34 +4,31 @@ import {
   buildDeliveringOrdersMessage,
   buildReceivedOrdersMessage,
   isReceivedOrdersCommand,
+  MAX_ORDER_LIST_BUBBLES,
   type OrderCard,
 } from "@/src/line/received-orders";
 import type { LineFlexMessage } from "@/src/line/client";
 import { formatMoney } from "@/src/orders/format";
 
-type FlexText = {
+type FlexNode = {
   type: string;
   text?: string;
-  color?: string;
-};
-
-type FlexButton = {
-  type: string;
+  size?: string;
+  maxLines?: number;
+  contents?: FlexNode[];
   action?: { type: string; label?: string; uri?: string; data?: string };
 };
 
 type FlexBubble = {
-  header?: { contents: FlexText[] };
-  body?: { contents: FlexText[] };
-  footer?: { contents: FlexButton[] };
+  type: string;
+  size?: string;
+  header?: FlexNode;
+  body?: FlexNode;
+  footer?: FlexNode;
 };
 
-type FlexContents = {
-  type: string;
+type FlexContents = FlexBubble & {
   contents?: FlexBubble[];
-  header?: { contents: FlexText[] };
-  body?: { contents: FlexText[] };
-  footer?: { contents: FlexButton[] };
 };
 
 function bubbles(message: LineFlexMessage): FlexBubble[] {
@@ -41,13 +38,18 @@ function bubbles(message: LineFlexMessage): FlexBubble[] {
     : (contents.contents ?? []);
 }
 
+function allTexts(node: FlexNode | undefined): string[] {
+  if (!node) return [];
+  if (node.type === "text") return node.text ? [node.text] : [];
+  return (node.contents ?? []).flatMap(allTexts);
+}
+
 function texts(bubble: FlexBubble): string[] {
   return [
-    ...(bubble.header?.contents ?? []),
-    ...(bubble.body?.contents ?? []),
-  ].flatMap((component) =>
-    component.type === "text" && component.text ? [component.text] : [],
-  );
+    ...allTexts(bubble.header),
+    ...allTexts(bubble.body),
+    ...allTexts(bubble.footer),
+  ];
 }
 
 function actions(bubble: FlexBubble) {
@@ -62,14 +64,24 @@ function order(overrides: Partial<OrderCard> = {}): OrderCard {
     orderNumber: "261212-001",
     version: 1,
     total: 9_000,
+    createdAt: "2026-12-12T02:00:00Z",
     unmatched: false,
-    paymentStatus: "unpaid",
-    items: [{ name: "โกโก้ปั่น", quantity: 2 }],
+    itemCount: 1,
+    messages: [{ body: "โกโก้ปั่น 2 แก้วครับ" }],
     ...overrides,
   };
 }
 
 const BASE_URL = "https://pos.example.test";
+
+function manyOrders(count: number): OrderCard[] {
+  return Array.from({ length: count }, (_, index) =>
+    order({
+      id: `order-${index}`,
+      orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
+    }),
+  );
+}
 
 describe("isReceivedOrdersCommand", () => {
   it("รับเฉพาะข้อความทั้งดุ้นที่เท่ากับ รายการออเดอร์ หลัง trim", () => {
@@ -89,11 +101,7 @@ describe("isReceivedOrdersCommand", () => {
 describe("buildReceivedOrdersMessage", () => {
   it("สร้าง Flex carousel ที่มีจำนวนบับเบิลเท่าจำนวนออเดอร์", () => {
     const message = buildReceivedOrdersMessage({
-      orders: [
-        order(),
-        order({ id: "22222222-2222-4222-8222-222222222222", orderNumber: "261212-002" }),
-        order({ id: "33333333-3333-4333-8333-333333333333", orderNumber: "261212-003" }),
-      ],
+      orders: manyOrders(3),
       appBaseUrl: BASE_URL,
     });
 
@@ -102,16 +110,14 @@ describe("buildReceivedOrdersMessage", () => {
     expect(bubbles(message)).toHaveLength(3);
   });
 
-  it("การ์ดแสดงเลขที่ เมนูไม่เกิน 3 บรรทัด ยอดรวม และปุ่มแก้ไขนอก LINE", () => {
+  it("การ์ดแสดงข้อความลูกค้าเต็มแทนรายการเมนู พร้อมจำนวนรายการและยอดรวม", () => {
     const message = buildReceivedOrdersMessage({
       orders: [
         order({
-          items: [
-            { name: "โกโก้ปั่น", quantity: 2 },
-            { name: "ชาไทย", quantity: 1 },
-            { name: "ชาเขียว", quantity: 1 },
-            { name: "ลาเต้", quantity: 1 },
-            { name: "อเมริกาโน่", quantity: 1 },
+          itemCount: 2,
+          messages: [
+            { body: "โกโก้ปั่น 2 แก้วครับ" },
+            { body: "ชาไทย 1 แก้ว หวานน้อย" },
           ],
           total: 9_000,
         }),
@@ -123,11 +129,10 @@ describe("buildReceivedOrdersMessage", () => {
     const lines = texts(bubble);
 
     expect(lines).toContain("261212-001");
-    expect(lines).toContain("โกโก้ปั่น ×2");
-    expect(lines).toContain("ชาไทย ×1");
-    expect(lines).toContain("และอีก 3 รายการ");
-    expect(lines).not.toContain("ชาเขียว ×1");
-    expect(lines).toContain(`รวม ${formatMoney(9_000)}`);
+    expect(lines).toContain("โกโก้ปั่น 2 แก้วครับ\nชาไทย 1 แก้ว หวานน้อย");
+    expect(lines).not.toContain("โกโก้ปั่น ×2");
+    expect(lines).toContain("2 รายการ");
+    expect(lines).toContain(formatMoney(9_000));
 
     expect(actions(bubble)).toEqual([
       {
@@ -143,27 +148,119 @@ describe("buildReceivedOrdersMessage", () => {
     ]);
   });
 
-  it("แสดงป้ายจับเมนูไม่ได้และยังไม่ชำระตามข้อมูลจริง", () => {
+  it("บับเบิลเป็น mega และข้อความลูกค้าเป็น lg ไม่เกิน 4 บรรทัด", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order()],
+      appBaseUrl: BASE_URL,
+    });
+
+    const [bubble] = bubbles(message);
+    expect(bubble.size).toBe("mega");
+
+    const messageNode = bubble.body?.contents?.find(
+      (component) => component.type === "text",
+    );
+
+    expect(messageNode).toMatchObject({ size: "lg", maxLines: 4, wrap: true });
+  });
+
+  it("ตัดข้อความลูกค้าที่ 150 grapheme เพื่อกันเพดาน payload", () => {
+    const long = "ชาไทยหวานน้อย".repeat(40);
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ messages: [{ body: long }] })],
+      appBaseUrl: BASE_URL,
+    });
+
+    const [bubble] = bubbles(message);
+    const shown = texts(bubble).find((line) => line.startsWith("ชาไทยหวานน้อย"));
+
+    // นับเป็น grapheme เพราะสระ/วรรณยุกต์ไทยกินหลาย code unit ต่อหนึ่งตัวอักษร
+    const graphemes = [
+      ...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(
+        shown ?? "",
+      ),
+    ].length;
+
+    expect(shown).toBeDefined();
+    expect(graphemes).toBeLessThanOrEqual(150);
+    expect(shown?.endsWith("…")).toBe(true);
+  });
+
+  it("ตัดข้อความโดยไม่ผ่า surrogate pair ของอีโมจิ", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ messages: [{ body: "😀".repeat(200) }] })],
+      appBaseUrl: BASE_URL,
+    });
+
+    const shown = texts(bubbles(message)[0]).find((line) =>
+      line.includes("😀"),
+    );
+
+    expect(shown).toBe(`${"😀".repeat(149)}…`);
+  });
+
+  it("ตัดข้อความโดยไม่แยกสระหรือวรรณยุกต์ไทยออกจากพยัญชนะ", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ messages: [{ body: "ก้".repeat(200) }] })],
+      appBaseUrl: BASE_URL,
+    });
+
+    const shown = texts(bubbles(message)[0]).find((line) =>
+      line.startsWith("ก้"),
+    );
+
+    expect(shown).toBe(`${"ก้".repeat(149)}…`);
+  });
+
+  it("ใบที่ไม่มีข้อความลูกค้าแสดงข้อความแทน", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ messages: [] })],
+      appBaseUrl: BASE_URL,
+    });
+
+    expect(texts(bubbles(message)[0])).toContain("ไม่มีข้อความจากลูกค้า");
+  });
+
+  it("ใบที่ยังไม่มีรายการที่จับได้บอกตรง ๆ แทน 0 รายการ", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ itemCount: 0, total: 0 })],
+      appBaseUrl: BASE_URL,
+    });
+
+    const lines = texts(bubbles(message)[0]);
+
+    expect(lines).toContain("ยังไม่มีรายการที่จับได้");
+    expect(lines).not.toContain("0 รายการ");
+  });
+
+  it("แสดงเวลารับตามเวลาไทย", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ createdAt: "2026-12-12T02:00:00Z" })],
+      appBaseUrl: BASE_URL,
+    });
+
+    expect(texts(bubbles(message)[0])).toContain("รับ 09:00 น.");
+  });
+
+  it("แสดงป้ายจับเมนูไม่ได้ตามข้อมูลจริง และไม่แสดงสถานะการชำระเงินบนการ์ด", () => {
     const message = buildReceivedOrdersMessage({
       orders: [
-        order({ unmatched: true, paymentStatus: "unpaid" }),
+        order({ unmatched: true }),
         order({
           id: "22222222-2222-4222-8222-222222222222",
           orderNumber: "261212-002",
           unmatched: false,
-          paymentStatus: "paid",
         }),
       ],
       appBaseUrl: BASE_URL,
     });
 
-    const [unmatched, paid] = bubbles(message);
+    const [unmatched, matched] = bubbles(message);
 
     expect(texts(unmatched)).toContain("จับเมนูไม่ได้");
-    expect(texts(unmatched)).toContain("ยังไม่ชำระ");
-
-    expect(texts(paid)).not.toContain("จับเมนูไม่ได้");
-    expect(texts(paid)).not.toContain("ยังไม่ชำระ");
+    expect(texts(unmatched)).not.toContain("ยังไม่ชำระ");
+    expect(texts(matched)).not.toContain("จับเมนูไม่ได้");
+    expect(texts(matched)).not.toContain("ชำระแล้ว");
   });
 
   it("ไม่มีออเดอร์ได้บับเบิลว่างพร้อมปุ่มเปิดกระดาน", () => {
@@ -184,20 +281,18 @@ describe("buildReceivedOrdersMessage", () => {
     ]);
   });
 
-  it("เกิน 11 ใบเพิ่มบับเบิลสรุปอีก N ใบและไม่เกิน 12 บับเบิล", () => {
-    const orders = Array.from({ length: 30 }, (_, index) =>
-      order({
-        id: `order-${index}`,
-        orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
-      }),
-    );
+  it("เกิน 5 ใบเหลือ 4 การ์ดพร้อมบับเบิลสรุปอีก N ใบ รวมแล้วไม่เกิน 5 บับเบิล", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: manyOrders(30),
+      appBaseUrl: BASE_URL,
+    });
 
-    const message = buildReceivedOrdersMessage({ orders, appBaseUrl: BASE_URL });
     const all = bubbles(message);
 
-    expect(all).toHaveLength(12);
-    expect(texts(all[11])).toContain("อีก 19 ใบ");
-    expect(actions(all[11])).toEqual([
+    expect(MAX_ORDER_LIST_BUBBLES).toBe(5);
+    expect(all).toHaveLength(5);
+    expect(texts(all[4])).toContain("อีก 26 ใบ");
+    expect(actions(all[4])).toEqual([
       {
         type: "uri",
         label: "เปิดกระดาน",
@@ -206,37 +301,39 @@ describe("buildReceivedOrdersMessage", () => {
     ]);
   });
 
-  it("11 ใบพอดีไม่เพิ่มบับเบิลสรุป", () => {
-    const orders = Array.from({ length: 11 }, (_, index) =>
-      order({
-        id: `order-${index}`,
-        orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
-      }),
-    );
+  it("5 ใบพอดีแสดงครบทั้งห้าไม่มีบับเบิลสรุป", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: manyOrders(5),
+      appBaseUrl: BASE_URL,
+    });
 
-    const message = buildReceivedOrdersMessage({ orders, appBaseUrl: BASE_URL });
+    const all = bubbles(message);
 
-    expect(bubbles(message)).toHaveLength(11);
+    expect(all).toHaveLength(5);
+    expect(texts(all[4])).not.toContain("เปิดกระดานเพื่อดูรายการทั้งหมด");
+  });
+
+  it("4 ใบพอดีไม่เพิ่มบับเบิลสรุป", () => {
+    const message = buildReceivedOrdersMessage({
+      orders: manyOrders(4),
+      appBaseUrl: BASE_URL,
+    });
+
+    expect(bubbles(message)).toHaveLength(4);
   });
 
   it("ข้อความไม่เกินขีดจำกัดของ LINE และ altText ไม่เกิน 1,500 ตัวอักษร", () => {
-    const longName = "เมนูทดสอบชื่อยาวมาก".repeat(10);
-    const orders = Array.from({ length: 30 }, (_, index) =>
-      order({
-        id: `order-${index}`,
-        orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
-        items: Array.from({ length: 6 }, () => ({
-          name: longName,
-          quantity: 9,
-        })),
-      }),
-    );
+    const longMessage = "เมนูทดสอบชื่อยาวมาก".repeat(30);
+    const orders = manyOrders(30).map((card) => ({
+      ...card,
+      messages: Array.from({ length: 7 }, () => ({ body: longMessage })),
+    }));
 
     const message = buildReceivedOrdersMessage({ orders, appBaseUrl: BASE_URL });
 
-    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(
-      50 * 1024,
-    );
+    expect(
+      Buffer.byteLength(JSON.stringify(message), "utf8"),
+    ).toBeLessThanOrEqual(50 * 1024);
     expect(message.altText.length).toBeLessThanOrEqual(1_500);
   });
 
@@ -289,23 +386,16 @@ describe("buildDeliveringOrdersMessage", () => {
     ]);
   });
 
-  it("เกิน 11 ใบเพิ่มบับเบิลสรุปที่เปิดแท็บ delivering", () => {
-    const orders = Array.from({ length: 13 }, (_, index) =>
-      order({
-        id: `order-${index}`,
-        orderNumber: `261212-${String(index + 1).padStart(3, "0")}`,
-      }),
-    );
-
+  it("เกิน 4 ใบเพิ่มบับเบิลสรุปที่เปิดแท็บ delivering", () => {
     const message = buildDeliveringOrdersMessage({
-      orders,
+      orders: manyOrders(13),
       appBaseUrl: BASE_URL,
     });
     const all = bubbles(message);
 
-    expect(all).toHaveLength(12);
-    expect(texts(all[11])).toContain("อีก 2 ใบ");
-    expect(actions(all[11])).toEqual([
+    expect(all).toHaveLength(5);
+    expect(texts(all[4])).toContain("อีก 9 ใบ");
+    expect(actions(all[4])).toEqual([
       {
         type: "uri",
         label: "เปิดกระดาน",
@@ -316,7 +406,7 @@ describe("buildDeliveringOrdersMessage", () => {
 
   it("altText บอกจำนวนออเดอร์กำลังส่ง", () => {
     const message = buildDeliveringOrdersMessage({
-      orders: [order(), order({ id: "22222222-2222-4222-8222-222222222222" })],
+      orders: manyOrders(2),
       appBaseUrl: BASE_URL,
     });
 

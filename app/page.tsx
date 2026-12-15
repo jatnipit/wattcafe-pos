@@ -11,6 +11,7 @@ import {
   parseBoardTab,
 } from "@/src/orders/board";
 import {
+  formatClockTime,
   formatMoney,
   formatTimestamp,
   orderStatusChangedLabels,
@@ -46,12 +47,6 @@ import {
 import { BoardAdvanceButton } from "./board-advance-button";
 import { BoardNewOrdersPill } from "./board-new-orders";
 import { BoardRealtime } from "./board-realtime";
-
-const timeFormat = new Intl.DateTimeFormat("th-TH", {
-  timeZone: "Asia/Bangkok",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 /**
  * กระดานออเดอร์
@@ -307,7 +302,7 @@ function OrderCard({ order, now }: { order: BoardOrder; now: Date }) {
           <p className={meta}>
             {orderStatusChangedLabels[order.status] ?? "เปลี่ยนสถานะ"}{" "}
             <time dateTime={order.statusChangedAt}>
-              {timeFormat.format(new Date(order.statusChangedAt))}
+              {formatClockTime(order.statusChangedAt)}
             </time>{" "}
             น.
           </p>
@@ -413,7 +408,7 @@ function DoneSection({ orders }: { orders: DoneOrder[] }) {
                     {formatMoney(order.total)}
                   </span>
                   <time dateTime={order.completedAt} className={meta}>
-                    {timeFormat.format(new Date(order.completedAt))}
+                    {formatClockTime(order.completedAt)}
                   </time>
                 </span>
               </Link>

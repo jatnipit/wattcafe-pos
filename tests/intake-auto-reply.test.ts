@@ -14,9 +14,10 @@ const CARD: OrderCard = {
   orderNumber: "260101-001",
   version: 1,
   total: 4000,
+  createdAt: "2026-01-01T02:00:00Z",
   unmatched: false,
-  paymentStatus: "unpaid",
-  items: [{ name: "โกโก้ปั่น", quantity: 1 }],
+  itemCount: 1,
+  messages: [{ body: "โกโก้ปั่น 1 แก้ว" }],
 };
 
 function finalized(): FinalizeIntakeResult {

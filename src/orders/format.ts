@@ -32,6 +32,21 @@ const moneyFormat = new Intl.NumberFormat("th-TH", {
   maximumFractionDigits: 2,
 });
 
+const clockFormat = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/**
+ * เวลาของนาฬิกาไทย (HH:mm)
+ *
+ * ใช้ร่วมกันระหว่างกระดานเว็บกับการ์ดในแชต เพื่อไม่ให้สองที่แสดงเวลาคนละรูปแบบ
+ */
+export function formatClockTime(value: string): string {
+  return clockFormat.format(new Date(value));
+}
+
 /** เงินในฐานข้อมูลเป็นสตางค์ แสดงผลเป็นบาท */
 export function formatMoney(satang: number): string {
   return moneyFormat.format(satang / 100);
