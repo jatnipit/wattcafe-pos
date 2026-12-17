@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createLineReplyClient,
+  LineLoadingError,
   LineReplyError,
   MAX_MESSAGES_PER_REPLY,
 } from "@/src/line/client";
@@ -162,5 +163,95 @@ describe("createLineReplyClient", () => {
       client.reply({ replyToken: "", messages: [TEXT_MESSAGE] }),
     ).rejects.toThrow(LineReplyError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("createLineReplyClient.startLoading", () => {
+  it("เรียก loading indicator ในแชต 1:1 ด้วยค่าเริ่มต้น 5 วินาที", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    const client = createLineReplyClient({
+      accessToken: "test-access-token",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await client.startLoading({ chatId: "Ustaff-1" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+
+    expect(url).toBe("https://api.line.me/v2/bot/chat/loading/start");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      "Bearer test-access-token",
+    );
+    expect(JSON.parse(String(init.body))).toEqual({
+      chatId: "Ustaff-1",
+      loadingSeconds: 5,
+    });
+  });
+
+  it("ใช้ base URL ของ stub และส่ง loadingSeconds ตามที่ขอ", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    const client = createLineReplyClient({
+      accessToken: "test-access-token",
+      baseUrl: "http://127.0.0.1:3100",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await client.startLoading({ chatId: "Ustaff-2", loadingSeconds: 10 });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://127.0.0.1:3100/v2/bot/chat/loading/start");
+    expect(JSON.parse(String(init.body))).toEqual({
+      chatId: "Ustaff-2",
+      loadingSeconds: 10,
+    });
+  });
+
+  it("ปฏิเสธ loadingSeconds ที่ไม่อยู่ใน 5–60 หรือหาร 5 ไม่ลงตัว", async () => {
+    const fetchMock = vi.fn();
+    const client = createLineReplyClient({
+      accessToken: "test-access-token",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    for (const loadingSeconds of [0, 4, 6, 59, 61, 65]) {
+      await expect(
+        client.startLoading({ chatId: "Ustaff-1", loadingSeconds }),
+      ).rejects.toThrow(LineLoadingError);
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ไม่ส่งคำขอถ้าไม่มี chatId", async () => {
+    const fetchMock = vi.fn();
+    const client = createLineReplyClient({
+      accessToken: "test-access-token",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(
+      client.startLoading({ chatId: "" }),
+    ).rejects.toThrow(LineLoadingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("โยน error พร้อม status เมื่อ LINE ตอบ loading ไม่สำเร็จ", async () => {
+    const client = createLineReplyClient({
+      accessToken: "test-access-token",
+      fetch: (async () =>
+        new Response("rate limited", { status: 429 })) as typeof fetch,
+    });
+
+    await expect(
+      client.startLoading({ chatId: "Ustaff-1" }),
+    ).rejects.toMatchObject({ name: "LineLoadingError", status: 429 });
   });
 });

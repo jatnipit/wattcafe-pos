@@ -509,7 +509,7 @@ describe("GET /api/reports/daily", () => {
     await sendText("สวัสดีครับ", "01HREPORT00000000000000001");
     const received = await latestOrder();
 
-    // ข้อความจับเมนูไม่ได้: fallback เกิดหลังหน้าต่าง 10 วินาทีปิด
+    // ข้อความจับเมนูไม่ได้: fallback เกิดหลังหน้าต่าง 5 วินาทีปิด
     // อ้างนาฬิกาของฐานข้อมูลเพราะ container อาจคลาดจากเครื่อง host
     const [clock] = await sql<{ at: Date }[]>`
       select now() + interval '20 seconds' as at

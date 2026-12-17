@@ -70,7 +70,7 @@ from public.messages m
 where m.webhook_event_id like 'demo-event-%'
 order by m.sent_at;
 
--- ปิดหน้าต่าง intake ของใบตัวอย่าง (เวลาผ่านไปเกิน 10 วินาทีแล้ว)
+-- ปิดหน้าต่าง intake ของใบตัวอย่าง (เวลาผ่านไปเกิน 5 วินาทีแล้ว)
 -- ใบที่ไม่มีรายการจะได้ fallback จากข้อความต้นฉบับ
 -- attach ตั้ง updated_at เป็น now() จึงย้อนเวลาให้หน้าต่างปิดก่อนเรียก finalize
 update public.orders

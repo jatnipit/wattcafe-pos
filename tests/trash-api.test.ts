@@ -394,11 +394,11 @@ describe("ถังขยะกับข้อความใหม่และ�
 
     await deleteOrder(signed.jar, first.id, { version: first.version });
 
-    // ข้อความใหม่ของผู้ส่งคนเดิมภายใน 10 วินาที ต้องไม่ถูกต่อเข้าใบที่อยู่ในถังขยะ
+    // ข้อความใหม่ของผู้ส่งคนเดิมภายใน 5 วินาที ต้องไม่ถูกต่อเข้าใบที่อยู่ในถังขยะ
     await sendText(
       "ชาไทย 1 แก้ว",
       "01HTRASH000000000000000008",
-      BASE_TIME + 5_000,
+      BASE_TIME + 4_000,
     );
 
     const orders = await sql<OrderRow[]>`

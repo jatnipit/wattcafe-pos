@@ -109,7 +109,7 @@ async function listMessages() {
   `;
 }
 
-/** จำลองเวลาที่หน้าต่าง 10 วินาทีปิดแล้ว โดยอิงนาฬิกาของฐานข้อมูล */
+/** จำลองเวลาที่หน้าต่าง 5 วินาทีปิดแล้ว โดยอิงนาฬิกาของฐานข้อมูล */
 async function afterWindow(): Promise<Date> {
   const [row] = await sql<{ at: Date }[]>`
     select now() + interval '20 seconds' as at
@@ -176,7 +176,7 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
     });
   });
 
-  it("ข้อความติดกันภายใน 10 วินาทีรวมเป็นใบเดียวและยังไม่เติม fallback", async () => {
+  it("ข้อความติดกันภายใน 5 วินาทีรวมเป็นใบเดียวและยังไม่เติม fallback", async () => {
     await send({
       webhookEventId: "01HORDER00000000000000000003",
       userId: SENDER,
@@ -265,19 +265,19 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
     expect(await listItems()).toHaveLength(0);
   });
 
-  it("ข้อความที่ห่างเกิน 10 วินาทีแยกใบใหม่ และใช้ timestamp ของ LINE", async () => {
+  it("ข้อความที่ห่างเกิน 5 วินาทีแยกใบใหม่ และใช้ timestamp ของ LINE", async () => {
     await send({
       webhookEventId: "01HORDER00000000000000000007",
       userId: SENDER,
       text: "โกโก้ปั่น 1 แก้ว",
       timestamp: BASE_TIME,
     });
-    // ประมวลผลติดกันทันที แต่ timestamp ของ LINE ห่าง 10.001 วินาที
+    // ประมวลผลติดกันทันที แต่ timestamp ของ LINE ห่าง 5.001 วินาที
     await send({
       webhookEventId: "01HORDER00000000000000000008",
       userId: SENDER,
       text: "ชาไทย 1 แก้ว",
-      timestamp: BASE_TIME + 10_001,
+      timestamp: BASE_TIME + 5_001,
     });
 
     const orders = await listOrders();
@@ -569,7 +569,11 @@ describe("ข้อความ LINE สร้าง Received Order ทันท
     expect(response.status).toBe(200);
     expect(await listOrders()).toHaveLength(1);
     expect(scheduled).toEqual([
-      { orderId: expect.any(String), replyToken: "rt-latest" },
+      {
+        orderId: expect.any(String),
+        replyToken: "rt-latest",
+        chatId: SENDER,
+      },
     ]);
   });
 

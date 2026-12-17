@@ -8,7 +8,7 @@
  * dev server แล้ว POST เข้า /api/line/webhook จริง
  *
  * สิ่งที่ได้: ตรวจ route handler, ลายเซ็น, การอ่าน dictionary, matcher, การรวม
- * ข้อความ 10 วินาที, และกระดานออเดอร์ โดยไม่ต้องแตะ LINE console
+ * ข้อความ 5 วินาที, และกระดานออเดอร์ โดยไม่ต้องแตะ LINE console
  *
  * ใช้:
  *   npm run dev:line-sim
@@ -30,13 +30,13 @@ const DEFAULT_TARGET_URL = "http://localhost:3000";
 const TEST_PREFIX = "ทดสอบ";
 const SENDER_PREFIX = "Udev-";
 const EVENT_PREFIX = "dev-";
-/** ระยะห่างของข้อความในโหมด --burst (ยังอยู่ในหน้าต่างรวม 10 วินาที) */
+/** ระยะห่างของข้อความในโหมด --burst (ยังอยู่ในหน้าต่างรวม 5 วินาที) */
 const BURST_DEFAULT_COUNT = 3;
 const BURST_GAP_MS = 1500;
-/** (n - 1) * 1.5s ต้องไม่เกินหน้าต่าง 10 วินาที จึงรับได้สูงสุด 7 ข้อความ */
-const BURST_MAX_COUNT = Math.floor(10_000 / BURST_GAP_MS) + 1;
-/** หน้าต่าง intake 10s + เผื่อ finalize/reply; รอสูงสุดเท่านี้ก่อนสรุปผล */
-const AUTO_REPLY_TIMEOUT_MS = 15_000;
+/** (n - 1) * 1.5s ต้องไม่เกินหน้าต่าง 5 วินาที จึงรับได้สูงสุด 4 ข้อความ */
+const BURST_MAX_COUNT = Math.floor(5_000 / BURST_GAP_MS) + 1;
+/** หน้าต่าง intake 5s + เผื่อ finalize/reply; รอสูงสุดเท่านี้ก่อนสรุปผล */
+const AUTO_REPLY_TIMEOUT_MS = 12_000;
 const AUTO_REPLY_POLL_MS = 500;
 /** ต้องตรงกับ HASH_DOMAIN ใน src/line/link.ts */
 const LINK_HASH_DOMAIN = "watt-cafe-line-link:v1:";
@@ -189,7 +189,7 @@ function parseArgs(argv) {
         if (options.burst > BURST_MAX_COUNT) {
           fail(
             `--burst รับได้สูงสุด ${BURST_MAX_COUNT} ข้อความ ` +
-              `(ห่างกัน ${BURST_GAP_MS / 1000} วินาที ต้องอยู่ในหน้าต่าง 10 วินาที)`,
+              `(ห่างกัน ${BURST_GAP_MS / 1000} วินาที ต้องอยู่ในหน้าต่าง 5 วินาที)`,
           );
         }
         break;
@@ -306,8 +306,8 @@ function printHelp() {
   --text "ข้อความ"        ส่งข้อความนี้แทนชุดเริ่มต้น (ใส่ซ้ำได้)
   --group                 เพิ่มเคสส่งสองข้อความห่างกัน 2 วินาที ต้องได้ใบเดียว
   --burst [จำนวน]         ส่งข้อความแยก request ห่างกัน ${BURST_GAP_MS / 1000} วินาที
-                          ในหน้าต่าง 10 วินาที (ค่าเริ่มต้น ${BURST_DEFAULT_COUNT}, สูงสุด ${BURST_MAX_COUNT})
-                          เมื่อใช้กับ stub จะรอ ~10 วินาทีเพื่อยืนยันว่าบอทตอบครั้งเดียว
+                          ในหน้าต่าง 5 วินาที (ค่าเริ่มต้น ${BURST_DEFAULT_COUNT}, สูงสุด ${BURST_MAX_COUNT})
+                          เมื่อใช้กับ stub จะรอ ~5 วินาทีเพื่อยืนยันว่าบอทตอบครั้งเดียว
   --postback "<data>"     ส่ง postback พร้อม data (ใส่ซ้ำได้)
   --url <url>             ปลายทางของ dev server (ค่าเริ่มต้น ${DEFAULT_TARGET_URL})
   --stub-url <url>        ตรวจข้อความขาออกที่ LINE API stub (ค่าเริ่มต้นอ่าน LINE_API_BASE_URL)
@@ -592,12 +592,12 @@ async function repliedOrderIds(service, sender) {
   return new Set((data ?? []).map((row) => row.id));
 }
 
-/** รอจน stub เห็นคำขอขาออกครบตามที่คาด หรือหมดเวลา */
-async function waitForOutbound(stub, expectedTotal) {
+/** รอจน stub เห็นคำขอ reply ครบตามที่คาด หรือหมดเวลา (loading ไม่นับ) */
+async function waitForOutbound(stub, expectedReplies) {
   const deadline = Date.now() + AUTO_REPLY_TIMEOUT_MS;
   let summary = await stubRequest(stub, "/__stub/summary");
 
-  while (summary.total < expectedTotal && Date.now() < deadline) {
+  while (summary.reply < expectedReplies && Date.now() < deadline) {
     await sleep(AUTO_REPLY_POLL_MS);
     summary = await stubRequest(stub, "/__stub/summary");
   }
@@ -913,7 +913,8 @@ async function reportOutbound({
   const summary = await stubRequest(stub, "/__stub/summary");
 
   console.log(
-    `\nขาออกที่ stub: reply=${summary.reply} push=${summary.push} ` +
+    `\nขาออกที่ stub: reply=${summary.reply} loading=${summary.loading} ` +
+      `push=${summary.push} ` +
       `multicast=${summary.multicast} broadcast=${summary.broadcast} ` +
       `reply token ซ้ำ=${summary.reusedReplyTokens}`,
   );
@@ -935,12 +936,12 @@ async function reportOutbound({
   if (
     verifyOutbound
       ? summary.reply !== expectedReplies
-      : expectedReplies > 0 && summary.total === 0
+      : expectedReplies > 0 && summary.reply === 0
   ) {
     console.log(
       verifyOutbound
         ? `✖ คาด reply ${expectedReplies} ครั้ง แต่ stub ได้ ${summary.reply} ครั้ง` +
-          (summary.total === 0
+          (summary.reply === 0
             ? " — ไม่มีคำขอมาถึง stub เลย ตรวจว่า dev server ตั้ง LINE_API_BASE_URL แล้ว restart"
             : "")
         : "✖ มีคำสั่งที่ต้องตอบแต่ไม่มีคำขอมาถึง stub — " +
@@ -1337,7 +1338,7 @@ async function main() {
   let expectBurstReply = false;
 
   // ticket 08 AC: เห็นว่าบอทตอบครั้งเดียวหลัง burst — รอ after() ของ dev server
-  // ให้ปิดหน้าต่างและตอบก่อนสรุปผล (ช้าลง ~10 วินาทีเฉพาะเมื่อใช้ --burst + stub)
+  // ให้ปิดหน้าต่างและตอบก่อนสรุปผล (ช้าลง ~5 วินาทีเฉพาะเมื่อใช้ --burst + stub)
   if (stub && burstEntries.length > 0) {
     const interim = await loadResults(service, [sender]);
     const targets = [...runOrderIds(interim, runEntries)].filter(
@@ -1353,7 +1354,7 @@ async function main() {
     );
 
     if (targets.length > 0) {
-      console.log(`\nรอ auto-reply ~10 วินาที (คาด ${targets.length} ใบ)...`);
+      console.log(`\nรอ auto-reply ~5 วินาที (คาด ${targets.length} ใบ)...`);
       await waitForOutbound(stub, baseReplies + autoReplies);
     }
   }

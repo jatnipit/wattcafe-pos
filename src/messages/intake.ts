@@ -50,7 +50,7 @@ export type FinalizeIntakeResult = {
 export interface MessageStore {
   recordIncoming(input: RecordIncomingInput): Promise<RecordIncomingResult>;
   /**
-   * ต่อข้อความเข้ากับ Received Order ตามหน้าต่าง 10 วินาที
+   * ต่อข้อความเข้ากับ Received Order ตามหน้าต่าง 5 วินาที
    *
    * ต้อง idempotent: เรียกซ้ำกับข้อความเดิมแล้วต้องไม่เพิ่มรายการซ้ำ
    * และต้องเติมใบให้ข้อความที่เคยบันทึกไว้แต่ยังไม่ถูกผูกได้ (heal)

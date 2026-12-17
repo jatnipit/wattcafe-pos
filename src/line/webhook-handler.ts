@@ -77,7 +77,7 @@ export type WebhookHandlerDeps = {
    * ตั้งเวลาปิดหน้าต่าง intake แล้วตอบลิสต์ออเดอร์ครั้งเดียวหลังตอบ LINE แล้ว
    *
    * ต้องเรียกหลังประมวลผลข้อความและไม่ทำให้ webhook ล้มถ้าตั้งเวลาไม่ได้
-   * production ใช้ after() ของ Next.js เพื่อรอ ~10 วินาทีแล้ว finalize + ตอบ
+   * production ใช้ after() ของ Next.js เพื่อรอ ~5 วินาทีแล้ว finalize + ตอบ
    * reply token ไม่ถูกเก็บลงฐานข้อมูล: ฟังก์ชันนี้ส่ง token ต่อให้ตัวจบงาน
    */
   scheduleIntakeReply?: (
@@ -171,7 +171,10 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
 
         // เก็บ reply token ล่าสุดของแต่ละใบไว้ในหน่วยความจำจนตัวจบงานส่ง
         // event ที่ไม่มี token ต้องไม่ทับ token เดิม: ใบนั้นจะไม่ได้ตอบทั้งที่ยังมีโอกาส
-        const replyTargets = new Map<string, string | undefined>();
+        const replyTargets = new Map<
+          string,
+          { replyToken?: string; chatId?: string }
+        >();
 
         for (const event of payload.events) {
           const senderLineUserId = event.source?.userId;
@@ -302,9 +305,16 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
 
           if (result.orderId) {
             const token = event.replyToken;
+            const existing = replyTargets.get(result.orderId);
             // event ล่าสุดที่ไม่มี token ต้องไม่ลบ token เดิมที่ยังใช้ได้
-            if (token || !replyTargets.has(result.orderId)) {
-              replyTargets.set(result.orderId, token);
+            if (!existing) {
+              replyTargets.set(result.orderId, {
+                replyToken: token,
+                chatId: senderLineUserId,
+              });
+            } else if (token) {
+              existing.replyToken = token;
+              existing.chatId = senderLineUserId;
             }
           }
         }
@@ -324,9 +334,10 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
         if (replyTargets.size > 0 && deps.scheduleIntakeReply) {
           try {
             await deps.scheduleIntakeReply(
-              [...replyTargets].map(([orderId, replyToken]) => ({
+              [...replyTargets].map(([orderId, target]) => ({
                 orderId,
-                replyToken,
+                replyToken: target.replyToken,
+                chatId: target.chatId,
               })),
             );
           } catch (error) {

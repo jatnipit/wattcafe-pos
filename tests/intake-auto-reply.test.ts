@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FINALIZE_DELAY_MS,
   FINALIZE_RETRY_MS,
+  INTAKE_LOADING_SECONDS,
   runIntakeAutoReply,
   type IntakeAutoReplyDeps,
 } from "@/src/line/intake-auto-reply";
@@ -31,6 +32,7 @@ type Harness = {
   claimIntakeReply: ReturnType<typeof vi.fn>;
   loadReceivedOrders: ReturnType<typeof vi.fn>;
   reply: ReturnType<typeof vi.fn>;
+  showLoading: ReturnType<typeof vi.fn>;
   onError: ReturnType<typeof vi.fn>;
 };
 
@@ -54,6 +56,9 @@ function harness(
   const reply = vi.fn(async () => {
     events.push("reply");
   });
+  const showLoading = vi.fn(async () => {
+    events.push("loading");
+  });
   const onError = vi.fn();
 
   return {
@@ -62,12 +67,14 @@ function harness(
     claimIntakeReply,
     loadReceivedOrders,
     reply,
+    showLoading,
     onError,
     deps: {
       finalizeIntake,
       claimIntakeReply,
       loadReceivedOrders,
       reply,
+      showLoading,
       appBaseUrl: "https://test.example",
       onError,
       ...overrides,
@@ -255,5 +262,72 @@ describe("ตอบลิสต์อัตโนมัติหลังหน�
 
     expect(h.onError).toHaveBeenCalledWith("line intake finalize failed", error);
     expect(h.reply).not.toHaveBeenCalled();
+  });
+
+  it("แสดง loading indicator ก่อนรอหน้าต่าง แล้วตอบลิสต์ตามเดิม", async () => {
+    const h = harness();
+
+    const run = runIntakeAutoReply(
+      [{ orderId: "order-1", replyToken: "rt-1", chatId: "Ustaff-1" }],
+      h.deps,
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.showLoading).toHaveBeenCalledTimes(1);
+    expect(h.showLoading).toHaveBeenCalledWith({
+      chatId: "Ustaff-1",
+      loadingSeconds: INTAKE_LOADING_SECONDS,
+    });
+    expect(h.events[0]).toBe("loading");
+    expect(h.reply).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(FINALIZE_DELAY_MS);
+    await run;
+
+    expect(h.reply).toHaveBeenCalledTimes(1);
+    expect(h.events).toEqual([
+      "loading",
+      "finalize",
+      "claim",
+      "load",
+      "reply",
+    ]);
+  });
+
+  it("loading ล้มเหลวไม่หยุดการตอบ", async () => {
+    const error = new Error("loading failed");
+    const h = harness();
+    h.showLoading.mockRejectedValue(error);
+
+    const run = runIntakeAutoReply(
+      [{ orderId: "order-1", replyToken: "rt-1", chatId: "Ustaff-1" }],
+      h.deps,
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.onError).toHaveBeenCalledWith("line intake loading failed", error);
+
+    await vi.advanceTimersByTimeAsync(FINALIZE_DELAY_MS);
+    await run;
+
+    expect(h.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("ไม่แสดง loading เมื่อไม่มี reply token หรือ chatId", async () => {
+    const h = harness();
+
+    const run = runIntakeAutoReply(
+      [
+        { orderId: "order-a", replyToken: "rt-a" },
+        { orderId: "order-b", replyToken: "rt-b", chatId: "" },
+        { orderId: "order-c", chatId: "Ustaff-c" },
+      ],
+      h.deps,
+    );
+
+    await vi.advanceTimersByTimeAsync(FINALIZE_DELAY_MS);
+    await run;
+
+    expect(h.showLoading).not.toHaveBeenCalled();
   });
 });

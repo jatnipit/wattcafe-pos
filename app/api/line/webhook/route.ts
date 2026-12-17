@@ -74,6 +74,7 @@ export async function POST(request: Request): Promise<Response> {
               claimIntakeReply: (orderId) => store.claimIntakeReply(orderId),
               loadReceivedOrders: () => listReceivedOrdersForLine(client),
               reply: (input) => replyClient.reply(input),
+              showLoading: (input) => replyClient.startLoading(input),
               appBaseUrl,
             }),
           );

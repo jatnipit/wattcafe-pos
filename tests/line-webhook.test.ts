@@ -233,7 +233,11 @@ describe("POST /api/line/webhook", () => {
     );
 
     expect(scheduled).toEqual([
-      { orderId: expect.any(String), replyToken: "rt-order" },
+      {
+        orderId: expect.any(String),
+        replyToken: "rt-order",
+        chatId: "Utest0000000000000000000000001",
+      },
     ]);
 
     await handler(

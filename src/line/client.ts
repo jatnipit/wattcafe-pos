@@ -28,8 +28,27 @@ export type LineReplyInput = {
   messages: LineMessage[];
 };
 
+/** LINE แสดง loading ได้ 5–60 วินาที และต้องเป็นผลคูณของ 5 */
+export const MIN_LOADING_SECONDS = 5;
+export const MAX_LOADING_SECONDS = 60;
+export const LOADING_STEP_SECONDS = 5;
+
+export type LineLoadingInput = {
+  /** LINE userId ของผู้ใช้ในแชต 1:1 (ไม่ใช่ groupId/roomId) */
+  chatId: string;
+  /** ค่าเริ่มต้น 5 วินาที */
+  loadingSeconds?: number;
+};
+
 export type LineReplyClient = {
   reply(input: LineReplyInput): Promise<void>;
+  /**
+   * แสดง loading indicator ในแชต 1:1 ระหว่างรอปิดหน้าต่าง intake
+   *
+   * ไม่ใช่ข้อความและไม่ใช่ push: LINE แสดงเองแล้วหายไปเมื่อบอทตอบ
+   * ใช้ได้เฉพาะแชต 1:1 เท่านั้น (ADR-0009)
+   */
+  startLoading(input: LineLoadingInput): Promise<void>;
 };
 
 const OFFICIAL_BASE_URL = "https://api.line.me";
@@ -72,6 +91,16 @@ export class LineReplyError extends Error {
   ) {
     super(message);
     this.name = "LineReplyError";
+  }
+}
+
+export class LineLoadingError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "LineLoadingError";
   }
 }
 
@@ -118,6 +147,41 @@ export function createLineReplyClient(options: {
         const detail = await response.text().catch(() => "");
         throw new LineReplyError(
           `LINE reply failed (${response.status})${detail ? `: ${detail.slice(0, 200)}` : ""}`,
+          response.status,
+        );
+      }
+    },
+
+    async startLoading({ chatId, loadingSeconds = MIN_LOADING_SECONDS }) {
+      if (!chatId) {
+        throw new LineLoadingError("chatId ว่าง", 400);
+      }
+
+      if (
+        !Number.isInteger(loadingSeconds) ||
+        loadingSeconds < MIN_LOADING_SECONDS ||
+        loadingSeconds > MAX_LOADING_SECONDS ||
+        loadingSeconds % LOADING_STEP_SECONDS !== 0
+      ) {
+        throw new LineLoadingError(
+          `loadingSeconds ต้องเป็น ${MIN_LOADING_SECONDS}–${MAX_LOADING_SECONDS} และหาร ${LOADING_STEP_SECONDS} ลงตัว`,
+          400,
+        );
+      }
+
+      const response = await doFetch(`${baseUrl}/v2/bot/chat/loading/start`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ chatId, loadingSeconds }),
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new LineLoadingError(
+          `LINE loading failed (${response.status})${detail ? `: ${detail.slice(0, 200)}` : ""}`,
           response.status,
         );
       }

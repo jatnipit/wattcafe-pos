@@ -19,6 +19,8 @@ const DEFAULT_PORT = 3100;
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_RECORDS = 200;
 const OUTBOUND_PREFIX = "/v2/bot/message/";
+/** loading indicator อยู่นอก prefix ของ message และไม่ใช่การส่งข้อความ */
+const LOADING_PATH = "/v2/bot/chat/loading/start";
 const OUTBOUND_KINDS = new Set([
   "reply",
   "push",
@@ -58,7 +60,7 @@ LINE API stub (เครื่องเท่านั้น)
 
 endpoint สำหรับตรวจผล:
   GET  /__stub/requests   รายการคำขอที่บอทส่งออก (body เต็ม)
-  GET  /__stub/summary    จำนวน reply/push/multicast/broadcast และ token ซ้ำ
+  GET  /__stub/summary    จำนวน reply/push/multicast/broadcast/loading และ token ซ้ำ
   POST /__stub/reset      ล้างรายการ
   GET  /__stub/health     ตรวจว่า stub ทำงาน
 `);
@@ -164,6 +166,30 @@ function recordOutbound({ kind, path, body, bytes }) {
   );
 }
 
+function recordLoading({ path, body, bytes }) {
+  const parsed = body ? JSON.parse(body) : {};
+  const entry = {
+    at: new Date().toISOString(),
+    kind: "loading",
+    path,
+    chatId: typeof parsed.chatId === "string" ? parsed.chatId : null,
+    loadingSeconds:
+      typeof parsed.loadingSeconds === "number" ? parsed.loadingSeconds : null,
+    messageCount: 0,
+    messages: [],
+    bytes,
+    body: parsed,
+  };
+
+  records.push(entry);
+  if (records.length > MAX_RECORDS) records.shift();
+
+  const chat = entry.chatId ? `${entry.chatId.slice(0, 10)}…` : "-";
+  console.log(
+    `[line-stub] loading   chat=${chat} seconds=${entry.loadingSeconds ?? "-"}`,
+  );
+}
+
 function summarize() {
   const counts = {
     reply: 0,
@@ -171,6 +197,7 @@ function summarize() {
     multicast: 0,
     broadcast: 0,
     narrowcast: 0,
+    loading: 0,
   };
   const tokenUses = new Map();
 
@@ -222,6 +249,18 @@ async function main() {
       if (request.method === "POST" && pathname === "/__stub/reset") {
         records.length = 0;
         sendJson(response, 200, { ok: true });
+        return;
+      }
+
+      if (request.method === "POST" && pathname === LOADING_PATH) {
+        const body = await readBody(request);
+        recordLoading({
+          path: pathname,
+          body,
+          bytes: Buffer.byteLength(body),
+        });
+
+        sendJson(response, 200, {});
         return;
       }
 

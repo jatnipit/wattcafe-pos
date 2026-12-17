@@ -1,4 +1,8 @@
-import type { LineMessage, LineReplyInput } from "@/src/line/client";
+import type {
+  LineLoadingInput,
+  LineMessage,
+  LineReplyInput,
+} from "@/src/line/client";
 import {
   buildReceivedOrdersMessage,
   type OrderCard,
@@ -6,11 +10,13 @@ import {
 import type { FinalizeIntakeResult } from "@/src/messages/intake";
 
 /** หน้าต่างรวมข้อความของออเดอร์เดียว (ตรงกับฐานข้อมูล) */
-const INTAKE_WINDOW_MS = 10_000;
+const INTAKE_WINDOW_MS = 5_000;
 /** เผื่อเวลาฐานข้อมูลคลาดไปเล็กน้อยก่อนปิดหน้าต่าง */
 export const FINALIZE_DELAY_MS = INTAKE_WINDOW_MS + 250;
 /** ถ้าฐานข้อมูลยังไม่ครบหน้าต่างให้ลองอีกครั้ง */
 export const FINALIZE_RETRY_MS = 1_000;
+/** ระยะเวลา loading indicator ที่ขอจาก LINE ระหว่างรอหน้าต่างปิด (ครอบ retry และหายทันทีที่ตอบ) */
+export const INTAKE_LOADING_SECONDS = 10;
 
 /**
  * ใบที่ต้องปิดหน้าต่าง intake พร้อม reply token ของข้อความล่าสุดที่ต่อเข้าใบนั้น
@@ -21,6 +27,8 @@ export const FINALIZE_RETRY_MS = 1_000;
 export type IntakeReplyTarget = {
   orderId: string;
   replyToken?: string;
+  /** LINE userId ของผู้ส่ง ใช้แสดง loading indicator ในแชต 1:1 */
+  chatId?: string;
 };
 
 export type IntakeAutoReplyDeps = {
@@ -29,6 +37,8 @@ export type IntakeAutoReplyDeps = {
   claimIntakeReply: (orderId: string) => Promise<boolean>;
   loadReceivedOrders: () => Promise<OrderCard[]>;
   reply: (input: LineReplyInput) => Promise<void>;
+  /** แสดง loading indicator ระหว่างรอ (ไม่ใช่ข้อความ/push) */
+  showLoading?: (input: LineLoadingInput) => Promise<void>;
   appBaseUrl: string;
   /** ใช้ในเทสต์หรือเก็บ log แทน console.error ได้ */
   onError?: (label: string, error: unknown) => void;
@@ -84,6 +94,24 @@ export async function runIntakeAutoReply(
   const onError =
     deps.onError ??
     ((label: string, error: unknown) => console.error(label, error));
+
+  // แสดง loading ในแชต 1:1 ก่อนรอหน้าต่างปิด — ล้มเหลวได้โดยไม่กระทบการตอบ
+  if (deps.showLoading) {
+    await Promise.all(
+      targets
+        .filter((target) => target.replyToken && target.chatId)
+        .map(async (target) => {
+          try {
+            await deps.showLoading!({
+              chatId: target.chatId!,
+              loadingSeconds: INTAKE_LOADING_SECONDS,
+            });
+          } catch (error) {
+            onError("line intake loading failed", error);
+          }
+        }),
+    );
+  }
 
   await wait(FINALIZE_DELAY_MS);
 
