@@ -233,13 +233,23 @@ describe("buildReceivedOrdersMessage", () => {
     expect(lines).not.toContain("0 รายการ");
   });
 
-  it("แสดงเวลารับตามเวลาไทย", () => {
+  it("แสดงเวลารับพร้อมวันที่ตามเวลาไทย", () => {
     const message = buildReceivedOrdersMessage({
       orders: [order({ createdAt: "2026-12-12T02:00:00Z" })],
       appBaseUrl: BASE_URL,
     });
 
-    expect(texts(bubbles(message)[0])).toContain("รับ 09:00 น.");
+    expect(texts(bubbles(message)[0])).toContain("รับ 09:00 น. · 12 ธ.ค. 2569");
+  });
+
+  it("วันที่บนการ์ดเป็นวันตามเวลาไทย ไม่ใช่วันตาม UTC", () => {
+    // 2026-12-11 18:30 UTC = 2026-12-12 01:30 ตามเวลาไทย
+    const message = buildReceivedOrdersMessage({
+      orders: [order({ createdAt: "2026-12-11T18:30:00Z" })],
+      appBaseUrl: BASE_URL,
+    });
+
+    expect(texts(bubbles(message)[0])).toContain("รับ 01:30 น. · 12 ธ.ค. 2569");
   });
 
   it("แสดงป้ายจับเมนูไม่ได้ตามข้อมูลจริง และไม่แสดงสถานะการชำระเงินบนการ์ด", () => {

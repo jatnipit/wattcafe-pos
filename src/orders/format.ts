@@ -38,6 +38,13 @@ const clockFormat = new Intl.DateTimeFormat("th-TH", {
   minute: "2-digit",
 });
 
+const dateFormat = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
 /**
  * เวลาของนาฬิกาไทย (HH:mm)
  *
@@ -45,6 +52,15 @@ const clockFormat = new Intl.DateTimeFormat("th-TH", {
  */
 export function formatClockTime(value: string): string {
   return clockFormat.format(new Date(value));
+}
+
+/**
+ * วันที่แบบไทย (วัน เดือนย่อ ปี พ.ศ.) ตามเขตเวลา Asia/Bangkok
+ *
+ * ใช้ต่อท้ายเวลาบนการ์ดในแชต เพื่อให้แยกออกได้เมื่อมีออเดอร์ค้างจากวันก่อน
+ */
+export function formatBangkokDate(value: string): string {
+  return dateFormat.format(new Date(value));
 }
 
 /** เงินในฐานข้อมูลเป็นสตางค์ แสดงผลเป็นบาท */

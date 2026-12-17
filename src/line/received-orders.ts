@@ -3,7 +3,11 @@ import {
   buildOrderTransitionData,
   type OrderListStatus,
 } from "@/src/line/postback";
-import { formatClockTime, formatMoney } from "@/src/orders/format";
+import {
+  formatBangkokDate,
+  formatClockTime,
+  formatMoney,
+} from "@/src/orders/format";
 
 /** คำสั่งดูรายการออเดอร์ ต้องตรงทั้งข้อความหลัง trim เท่านั้น */
 export const RECEIVED_ORDERS_COMMAND = "รายการออเดอร์";
@@ -43,7 +47,7 @@ export type OrderCard = {
   version: number;
   /** ยอดรวมหน่วยสตางค์ */
   total: number;
-  /** เวลารับออเดอร์ (ISO) ใช้แสดง "รับ HH:mm น." */
+  /** เวลารับออเดอร์ (ISO) ใช้แสดง "รับ HH:mm น. · D MMM YYYY" */
   createdAt: string;
   unmatched: boolean;
   /** จำนวนรายการที่จับได้จริง (ไม่นับแถว fallback) */
@@ -173,7 +177,7 @@ function badges(order: OrderCard): FlexText[] {
 function receivedAt(order: OrderCard): FlexText {
   return {
     type: "text",
-    text: `รับ ${formatClockTime(order.createdAt)} น.`,
+    text: `รับ ${formatClockTime(order.createdAt)} น. · ${formatBangkokDate(order.createdAt)}`,
     size: "xs",
     color: "#6B7280",
   };

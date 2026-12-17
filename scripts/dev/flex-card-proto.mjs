@@ -44,12 +44,23 @@ const timeFormat = new Intl.DateTimeFormat("th-TH", {
   minute: "2-digit",
 });
 
+const dateFormat = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
 function formatMoney(satang) {
   return moneyFormat.format(satang / 100);
 }
 
 function formatClock(iso) {
   return timeFormat.format(new Date(iso));
+}
+
+function formatDate(iso) {
+  return dateFormat.format(new Date(iso));
 }
 
 /** ตัดตาม grapheme เหมือน production (slice ตรง ๆ จะตัดกลางอีโมจิ/สระไทย) */
@@ -69,7 +80,7 @@ function truncate(value, max) {
 function receivedAtLine(order) {
   return {
     type: "text",
-    text: `รับ ${formatClock(order.createdAt)} น.`,
+    text: `รับ ${formatClock(order.createdAt)} น. · ${formatDate(order.createdAt)}`,
     size: "xs",
     color: "#6B7280",
   };
