@@ -483,7 +483,7 @@ backup รันใน **private repo แยก** ชื่อ `wattcafe-ops` �
 
 ## 10. ปิดงาน: ตรวจว่าครบ
 
-- [ ] `.env.hosted` มีค่าครบตามตาราง "ค่าทั้งหมดที่ต้องได้" ด้านล่าง (คุณเขียนเอง) และไม่ถูก commit (`.env*` ถูก gitignore แล้ว)
+- [x] `.env.hosted` มีค่าครบตามตาราง "ค่าทั้งหมดที่ต้องได้" ด้านล่าง (คุณเขียนเอง) และไม่ถูก commit (`.env*` ถูก gitignore แล้ว)
 - [ ] `git status --short` ไม่แสดงไฟล์ `.env` ใด ๆ
 - [ ] `wattcafe-ops` → Settings → Secrets and variables → Actions มี secret ครบ 4 ตัว และ variable ครบ 4 ตัว (ตามข้อ 9)
 - [ ] Actions ของ `wattcafe-ops` รันแบบ manual ผ่าน และมีไฟล์ backup อยู่ใน R2

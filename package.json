@@ -13,6 +13,7 @@
     "db:start": "supabase start",
     "db:reset": "supabase db reset --local && npm run db:seed:dev-users -- --optional",
     "db:seed:dev-users": "node --env-file-if-exists=.env.local scripts/dev/seed-dev-users.mjs",
+    "db:import-menus": "node --env-file-if-exists=.env.local scripts/import-menus.mjs",
     "auth:grant-super-admin": "node --env-file-if-exists=.env.local scripts/grant-super-admin.mjs",
     "purge:dry-run": "node --env-file-if-exists=.env.local scripts/purge-dry-run.mjs",
     "test": "node scripts/run-tests.mjs",

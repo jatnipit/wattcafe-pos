@@ -24,6 +24,8 @@ export type DictionaryOptionValue = {
 export type DictionaryMenuOptionGroup = {
   menuId: string;
   optionGroupId: string;
+  /** แทนราคาบวกของค่าตัวเลือกในกลุ่มนี้เฉพาะเมนูนี้ (null = ใช้ราคาปกติ) */
+  priceOverride: number | null;
 };
 
 export type DictionaryTerm = {

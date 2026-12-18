@@ -77,6 +77,16 @@ export function suggestItems(
       (link) => `${link.menuId}:${link.optionGroupId}`,
     ),
   );
+  const priceOverrides = new Map<string, number>();
+
+  for (const link of dictionary.menuOptionGroups) {
+    if (link.priceOverride !== null) {
+      priceOverrides.set(
+        `${link.menuId}:${link.optionGroupId}`,
+        link.priceOverride,
+      );
+    }
+  }
 
   const terms = buildTermIndex(dictionary.terms, menus, optionValues);
   const matches = findMatches(text, terms);
@@ -110,10 +120,14 @@ export function suggestItems(
 
       if (!allowed) break;
 
+      const override = priceOverrides.get(
+        `${match.menuId}:${candidate.option.optionGroupId}`,
+      );
+
       options.push({
         optionValueId: candidate.option.id,
         name: candidate.option.name,
-        additionalPrice: candidate.option.additionalPrice,
+        additionalPrice: override ?? candidate.option.additionalPrice,
       });
       end = candidate.end;
       next += 1;

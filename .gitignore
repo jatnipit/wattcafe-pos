@@ -49,3 +49,5 @@ next-env.d.ts
 
 # generated prototype output (สร้างใหม่ได้ด้วย scripts/dev/flex-card-proto.mjs)
 /.scratch/flex-card-prototype/
+
+/docs/assets/Menu

@@ -110,4 +110,32 @@ describe("suggestItems ตาม acceptance ของ ticket 04", () => {
     expect(result.items).toHaveLength(1);
     expect(result.items[0].name).toBe("กาแฟ");
   });
+
+  it("priceOverride แทนราคาบวกของค่าตัวเลือกเฉพาะเมนูนั้น", () => {
+    const dictionary = {
+      ...testDictionary,
+      menuOptionGroups: testDictionary.menuOptionGroups.map((link) =>
+        link.menuId === "menu-mocha" && link.optionGroupId === "group-form"
+          ? { ...link, priceOverride: 1500 }
+          : link,
+      ),
+    };
+
+    const mocha = suggestItems(dictionary, "โกโก้ปั่น");
+    expect(mocha.items).toHaveLength(1);
+    expect(mocha.items[0]).toMatchObject({
+      name: "โกโก้ปั่น",
+      unitPrice: 5000,
+    });
+    expect(mocha.items[0].options[0]).toMatchObject({
+      name: "ปั่น",
+      additionalPrice: 1500,
+    });
+
+    const thaiTea = suggestItems(dictionary, "ชาไทยปั่น");
+    expect(thaiTea.items[0]).toMatchObject({
+      name: "ชาไทยปั่น",
+      unitPrice: 3500,
+    });
+  });
 });

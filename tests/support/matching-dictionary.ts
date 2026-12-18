@@ -62,8 +62,8 @@ export const testDictionary: MatchDictionary = {
     isActive: true,
   })),
   menuOptionGroups: MENUS.flatMap((menu) => [
-    { menuId: menu.id, optionGroupId: "group-form" },
-    { menuId: menu.id, optionGroupId: "group-sweet" },
+    { menuId: menu.id, optionGroupId: "group-form", priceOverride: null },
+    { menuId: menu.id, optionGroupId: "group-sweet", priceOverride: null },
   ]),
   terms: [
     ...MENUS.map((menu) => ({

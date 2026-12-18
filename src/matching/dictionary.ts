@@ -26,6 +26,7 @@ type OptionValueRow = {
 type MenuOptionGroupRow = {
   menu_id: string;
   option_group_id: string;
+  price_override: number | null;
 };
 
 type TermRow = {
@@ -52,7 +53,9 @@ export async function loadMatchDictionary(
     client
       .from("option_values")
       .select("id, option_group_id, name, additional_price, is_active"),
-    client.from("menu_option_groups").select("menu_id, option_group_id"),
+    client
+      .from("menu_option_groups")
+      .select("menu_id, option_group_id, price_override"),
     client
       .from("priced_terms")
       .select("term, normalized_term, menu_id, option_value_id"),
@@ -83,6 +86,7 @@ export async function loadMatchDictionary(
     >((row) => ({
       menuId: row.menu_id,
       optionGroupId: row.option_group_id,
+      priceOverride: row.price_override,
     })),
     terms: ((terms.data ?? []) as TermRow[]).map<DictionaryTerm>((row) => ({
       term: row.term,
