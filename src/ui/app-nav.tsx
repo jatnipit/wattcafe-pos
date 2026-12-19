@@ -93,6 +93,7 @@ export function AppNav({
       </div>
 
       <nav
+        suppressHydrationWarning
         aria-label="เมนูหลัก"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:hidden"
       >
@@ -111,6 +112,7 @@ export function AppNav({
           {role === "super_admin" ? (
             <li className="flex-1">
               <button
+                suppressHydrationWarning
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={sheetOpen}
@@ -271,7 +273,12 @@ function ManageSheet({
           onNavigate={onClose}
         />
 
-        <button type="button" onClick={onClose} className={`${buttonSecondary} mt-1`}>
+        <button
+          suppressHydrationWarning
+          type="button"
+          onClick={onClose}
+          className={`${buttonSecondary} mt-1`}
+        >
           ปิด
         </button>
       </div>

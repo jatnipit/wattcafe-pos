@@ -46,7 +46,7 @@ export const buttonSecondary = `${buttonBase} border border-line bg-surface text
 export const buttonDanger = `${buttonBase} border border-danger-line bg-surface text-danger hover:bg-danger-soft`;
 
 export const buttonCompactBase =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 export const buttonPrimaryCompact = `${buttonCompactBase} bg-brand text-white hover:bg-brand-strong`;
 export const buttonSecondaryCompact = `${buttonCompactBase} border border-line bg-surface text-ink hover:bg-surface-muted`;
 export const buttonDangerCompact = `${buttonCompactBase} border border-danger-line bg-surface text-danger hover:bg-danger-soft`;
